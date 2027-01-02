@@ -1,6 +1,8 @@
 import { runBatchSelfCheck } from '../batch/selfCheck';
 import { debugSelfCheck, uiLog } from '../core/host-tauri';
 import type { AppServices } from '../state/AppContext';
+import { runOpenSaveCheck } from '../state/openSaveCheck';
+import type { OpenSaveServices } from '../state/openSaveCheck';
 import { NO_CLEANUP } from './cleanup';
 import type { CleanupOptions } from './cleanup';
 
@@ -14,10 +16,11 @@ import type { CleanupOptions } from './cleanup';
  * nothing.
  */
 export async function runSelfCheck(
-  services: Pick<AppServices, 'recognizeText' | 'client' | 'currentFileBytes' | 'documentPassword'>,
+  services: Pick<AppServices, 'recognizeText' | 'client' | 'currentFileBytes' | 'documentPassword'> & Pick<OpenSaveServices, 'replaceCurrentFile' | 'bytesForSave' | 'openSaved'>,
 ): Promise<void> {
   const check = await debugSelfCheck();
   if (check?.startsWith('batch:')) return runBatchSelfCheck(check.slice('batch:'.length), services.client);
+  if (check?.startsWith('open-save:')) return runOpenSaveCheck(check.slice('open-save:'.length), services);
   if (check !== 'ocr' && check !== 'ocr-clean') return;
   const cleanup: CleanupOptions =
     check === 'ocr-clean' ? { background: true, contrast: true, binarize: true, despeckle: true, borders: true } : NO_CLEANUP;

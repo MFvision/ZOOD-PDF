@@ -1,4 +1,6 @@
 import type { TextDirection } from '../core/types';
+import { signed } from './numbers';
+import type { FindNumbers } from './numbers';
 import { cleanText } from './text';
 
 /** A cell of a table the core found (`export.tables`): its text, and the grid cells it covers. */
@@ -42,6 +44,8 @@ export interface NumberFormat {
   decimals: number;
   grouped: boolean;
   percent: boolean;
+  /** Written with a plus sign ("+5.2%", "+966"). */
+  plus?: boolean;
   /** A currency written with it ("$12,000", "1,250.50 ر.س"), and on which side. */
   currency?: { symbol: string; before: boolean };
   /** A unit written after it ("1.00 Units", "3 قطعة"): shown after the number, as it was. */
@@ -50,9 +54,9 @@ export interface NumberFormat {
   date?: string;
 }
 
-/** Currency signs a number may carry before or after it, and the riyal's abbreviation. */
+/** Currency signs a number may carry before or after it (\u20C1 is the riyal's own, of 2025), and the riyal's abbreviation. */
 const CURRENCY =
-  /^(\$|€|£|¥|﷼|ر\.س\.?|ريال|SAR|SR|USD|EUR|GBP|AED|د\.إ\.?|KWD|QAR|BHD|OMR|EGP)\s*(.+)$|^(.+?)\s*(\$|€|£|¥|﷼|ر\.س\.?|ريال|SAR|SR|USD|EUR|GBP|AED|د\.إ\.?|KWD|QAR|BHD|OMR|EGP)$/u;
+  /^(\$|€|£|¥|﷼|\u20C1|ر\.س\.?|ريال|SAR|SR|USD|EUR|GBP|AED|د\.إ\.?|KWD|QAR|BHD|OMR|EGP)\s*(.+)$|^(.+?)\s*(\$|€|£|¥|﷼|\u20C1|ر\.س\.?|ريال|SAR|SR|USD|EUR|GBP|AED|د\.إ\.?|KWD|QAR|BHD|OMR|EGP)$/u;
 
 /** Units of count, weight, length, area and time a quantity may carry after it. */
 const UNIT = /^(.+?)\s+(units?|pcs|pc|ea|each|nos?\.?|kg|g|m|m2|m²|km|sqm|hrs?|hours?|days?|months?|وحدة|وحدات|حبة|قطعة|كجم|كغ|متر|م²|م2|ساعة|ساعات|يوم|أيام|شهر|أشهر)$/iu;
@@ -90,16 +94,9 @@ const ARABIC_INDIC = /[٠-٩]/g;
 const PERSIAN = /[۰-۹]/g;
 const MARKS = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/g;
 
-/**
- * A number, if `text` is nothing but one: digits Western, Arabic-Indic or
- * Persian; thousands grouped with `,` or `٬`; a decimal point `.` or `٫`; a
- * sign, or parentheses as accountants write a loss; a percent sign before or
- * after (right-to-left text is often read with it before). A leading zero
- * (a code), a date, a phone number or anything with letters stays text, so
- * the sheet never changes what a cell says.
- */
-export function parseNumber(raw: string): { value: number; format: NumberFormat } | null {
-  let text = raw
+/** `raw` with Western digits and signs, and without its bidi marks. */
+function western(raw: string): string {
+  return raw
     .replace(MARKS, '')
     .replace(ARABIC_INDIC, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(PERSIAN, (d) => String(d.charCodeAt(0) - 0x06f0))
@@ -108,8 +105,36 @@ export function parseNumber(raw: string): { value: number; format: NumberFormat 
     .replace(/٪/g, '%')
     .replace(/[−‒–]/g, '-')
     .trim();
+}
+
+/** The digits of a whole number in brackets with nothing else, "(3)" or "(450)": a loss, or a note's number. */
+function bracketed(raw: string): string | null {
+  return /^\(\s*(\d+)\s*\)$/.exec(western(raw))?.[1] ?? null;
+}
+
+/** A year as papers write it, Gregorian or Hijri. */
+const YEAR = /^(?:19|20|13|14)\d\d$/;
+
+/**
+ * A number, if `text` is nothing but one: digits Western, Arabic-Indic or
+ * Persian; thousands grouped with `,` or `٬`; a decimal point `.` or `٫`; a
+ * sign, or parentheses as accountants write a loss; a percent sign before or
+ * after (right-to-left text is often read with it before). A leading zero
+ * (a code), a date, a phone number or anything with letters stays text, so
+ * the sheet never changes what a cell says. So does a number of one or two
+ * digits, or a year, in brackets: on its own it is a note's (`bracketsAreLosses`
+ * reads it by its column).
+ */
+export function parseNumber(raw: string): { value: number; format: NumberFormat } | null {
+  const digits = bracketed(raw);
+  return digits !== null && (digits.length < 3 || YEAR.test(digits)) ? null : readNumber(raw);
+}
+
+/** As `parseNumber`, any number in brackets a loss. */
+function readNumber(raw: string): { value: number; format: NumberFormat } | null {
+  let text = western(raw);
   let negative = false;
-  const paren = /^\((.*)\)$/.exec(text);
+  const paren = /^(?:-\s*)?\((.*)\)$/.exec(text);
   if (paren) {
     negative = true;
     text = paren[1]!.trim();
@@ -119,6 +144,8 @@ export function parseNumber(raw: string): { value: number; format: NumberFormat 
   const minus = /^-\s*(?=\D)/.exec(text);
   const money = CURRENCY.exec(minus ? text.slice(minus[0].length) : text);
   if (money) {
+    // "SR-100" is a code; "SR -100", "SAR-1,250.00" and "$-5" are amounts.
+    if (/^[A-Z]+-\d+$/.test(text)) return null;
     currency = money[1] ? { symbol: money[1], before: true } : { symbol: money[4]!, before: false };
     text = `${minus ? '-' : ''}${(money[2] ?? money[3]!).trim()}`;
   }
@@ -133,16 +160,24 @@ export function parseNumber(raw: string): { value: number; format: NumberFormat 
     percent = true;
     text = text.replace(/^%|%$/g, '').trim();
   }
+  // "SAR (5)", "(5) SAR", "(5)%"; but "(3) months" is a contract's three.
+  const inner = negative || unit ? null : /^\(([^()]*)\)$/.exec(text);
+  if (inner) {
+    negative = true;
+    text = inner[1]!.trim();
+  }
   const sign = /^([-+])/.exec(text);
+  const plus = sign?.[1] === '+' && !negative;
   if (sign) {
-    if (sign[1] === '-') negative = !negative;
+    // "(-450)" is one loss, not a loss undone.
+    if (sign[1] === '-') negative = true;
     text = text.slice(1).trim();
   }
   const m = /^((?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.(\d+))?$/.exec(text);
   if (!m) return null;
   const whole = m[1]!;
-  // "007" is a code, not seven; "0.5" and "0" are numbers.
-  if (/^0\d/.test(whole)) return null;
+  // "007" is a code, not seven, and "0,123" not 123; "0.5" and "0" are numbers.
+  if (/^0[\d,]/.test(whole)) return null;
   // A long run of digits, not grouped, is an ID, an account or a phone number: text, as written.
   if (!whole.includes(',') && whole.length >= 8 && !m[2]) return null;
   if (whole.replace(/,/g, '').length + (m[2]?.length ?? 0) > 15) return null;
@@ -157,6 +192,7 @@ export function parseNumber(raw: string): { value: number; format: NumberFormat 
       decimals: Math.min(m[2]?.length ?? 0, 10),
       grouped: whole.includes(','),
       percent,
+      ...(plus ? { plus } : {}),
       ...(currency && !percent ? { currency } : {}),
       ...(unit && !percent ? { unit } : {}),
     },
@@ -196,15 +232,97 @@ export function parseDate(raw: string): { value: number; format: NumberFormat } 
   if (year < 1900 || year > 9999 || month < 1 || month > 12 || day < 1) return null;
   const time = Date.UTC(year, month - 1, day);
   if (new Date(time).getUTCDate() !== day) return null;
-  // Excel counts days from 30 December 1899.
-  const value = Math.round(time / 86_400_000) + 25_569;
+  // Excel counts days from 30 December 1899, and before 1 March 1900 from the day after (it has a 29 February that year).
+  const days = Math.round(time / 86_400_000) + 25_569;
+  const value = days < 61 ? days - 1 : days;
   return { value, format: { decimals: 0, grouped: false, percent: false, date: code.replace(/\./g, '\\.') } };
 }
 
-export function valueOf(raw: string): SheetValue {
-  const text = cleanText(raw).replace(/\s+/g, ' ').trim();
-  const number = parseNumber(text) ?? parseDate(text);
+const plainText = (raw: string) => cleanText(raw).replace(/\s+/g, ' ').trim();
+
+/** What a cell holds. `loss`: whether a number in brackets is one, where its table tells. */
+export function valueOf(raw: string, loss?: boolean): SheetValue {
+  const text = plainText(raw);
+  const number = loss === undefined ? (parseNumber(text) ?? parseDate(text)) : loss ? readNumber(text) : null;
   return number ? { kind: 'number', ...number, text } : { kind: 'text', text };
+}
+
+/** A column's title that says its numbers are notes', in either language (hamzas aside). */
+const NOTES = /^(?:notes?|note no|ref|refs|ref no|references?|(?:رقم )?(?:ال)?(?:ايضاح|ايضاحات|ملاحظة|ملاحظات|مرجع))\.?$/i;
+/** A column's title that says its numbers are amounts: a year, a currency, a percent sign, or a word for one. */
+const AMOUNTS =
+  /(?:^|\D)(?:19|20|13|14)\d\d(?!\d)|[$€£¥﷼\u20C1%]|\b(?:SAR|SR|USD|EUR|GBP|AED|KWD|QAR|BHD|OMR|EGP|amounts?|totals?|loss(?:es)?|changes?|variances?|differences?|deductions?|balance|net)\b|ريال|ر\.س|مبلغ|مبالغ|اجمالي|مجموع|فرق|فروق|خسار|خسائر|تغير|خصم|خصوم|رصيد|صافي/i;
+/** A lettered note: "(a)", "(iv)", "(أ)". */
+const LETTERED = /^\(\s*(?:[a-z]|[ivx]{1,5}|[\u0621-\u064A])\s*\)$/i;
+/** Nothing, as a column of amounts writes it. */
+const NIL = /^[-—]+$/;
+
+/**
+ * For each whole number in brackets of a table, whether it is a loss or a
+ * note's number. A loss left as text makes its column's total wrong, so it
+ * is a loss unless the table says otherwise:
+ *
+ * 1. A row of nothing but (1) (2) (3), in either direction, right under the
+ *    titles: the columns' own numbers.
+ * 2. A column titled Notes or الإيضاح: notes.
+ * 3. A year at the head of its column, "(2024)" beside "2025": a title.
+ * 4. A column that holds no amount but up to two digits (or a year) in
+ *    brackets, and whose title does not speak of amounts: notes. A plain
+ *    year is not an amount; a dash is, being how a nil is written.
+ */
+function bracketsAreLosses(rows: readonly (readonly (string | null)[])[]): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  const texts = rows.map((row) => row.map((text) => western(text ?? '')));
+  const isYear = (text: string) => YEAR.test(bracketed(text) ?? text);
+  const isNumber = (text: string) => readNumber(text) !== null;
+  // The titles end at the first row with a number that is not a year.
+  let body = texts.findIndex((row) => row.some((text) => isNumber(text) && !isYear(text)));
+  if (body < 0) body = texts.length;
+  const numbering = (row: readonly string[]): boolean => {
+    const filled = row.filter((text) => text !== '' && !LETTERED.test(text));
+    const digits = filled.map(bracketed);
+    if (filled.length < 2 || digits.includes(null)) return false;
+    const numbers = digits.map(Number);
+    const step = numbers[1]! - numbers[0]!;
+    return Math.abs(step) === 1 && Math.min(...numbers) <= 2 && numbers.every((n, k) => k === 0 || n - numbers[k - 1]! === step);
+  };
+  const numbered = body < texts.length && numbering(texts[body]!) ? body : -1;
+  const width = texts.reduce((most, row) => Math.max(most, row.length), 0);
+  for (let c = 0; c < width; c += 1) {
+    const found: [row: number, digits: string][] = [];
+    let amounts = false;
+    let above = false;
+    texts.forEach((row, r) => {
+      const text = row[c] ?? '';
+      if (text === '') return;
+      const digits = bracketed(text);
+      if (digits === null) {
+        if (r > 0 && NIL.test(text)) amounts = true;
+        else if (isNumber(text) && !isYear(text)) amounts = true;
+      } else if (r === numbered || (YEAR.test(digits) && r < body && (!above || row.some((other, k) => k !== c && YEAR.test(other))))) {
+        out.set(`${r}:${c}`, false);
+      } else {
+        found.push([r, digits]);
+        if (digits.length > 2 && !YEAR.test(digits)) amounts = true;
+      }
+      above = true;
+    });
+    if (found.length === 0) continue;
+    let titles = texts.slice(0, Math.min(body, found[0]![0])).map((row) => (row[c] ?? '').replace(/[أإآ]/g, 'ا'));
+    // Two years under each other are a column of years, not its title.
+    if (titles.filter((text) => YEAR.test(text)).length > 1) titles = titles.filter((text) => !YEAR.test(text));
+    const notes = titles.some((text) => NOTES.test(text));
+    const losses = !notes && (amounts || titles.some((text) => AMOUNTS.test(text)));
+    for (const [r] of found) out.set(`${r}:${c}`, losses);
+  }
+  return out;
+}
+
+/** What each cell of a table holds, a number in brackets read by the table around it. */
+export function tableValues(rows: readonly (readonly (string | null)[])[]): (SheetValue | null)[][] {
+  const texts = rows.map((row) => row.map((text) => (text === null ? null : plainText(text))));
+  const losses = bracketsAreLosses(texts);
+  return texts.map((row, r) => row.map((text, c) => (text === null ? null : valueOf(text, losses.get(`${r}:${c}`)))));
 }
 
 /** Text that reads on a fill: white on a dark one, else the default. */
@@ -224,7 +342,8 @@ const CHARACTER = 5.25;
  */
 function tableRows(table: TableItem, rtl: boolean): { rows: (SheetCell | null)[][]; widths: number[] } {
   const columns = table.widths.length || Math.max(0, ...table.rows.map((r) => r.length));
-  const rows = table.rows.map((row) => {
+  const values = tableValues(table.rows.map((row) => row.map((cell) => cell?.text ?? null)));
+  const rows = table.rows.map((row, r) => {
     const out: (SheetCell | null)[] = Array.from({ length: columns }, () => null);
     row.forEach((cell, c) => {
       if (!cell) return;
@@ -232,7 +351,7 @@ function tableRows(table: TableItem, rtl: boolean): { rows: (SheetCell | null)[]
       // Right to left, a cell covering columns c…c+span-1 starts at the mirror of its right edge.
       const at = rtl ? columns - c - span : c;
       if (at < 0 || at >= columns) return;
-      const out_: SheetCell = { value: valueOf(cell.text) };
+      const out_: SheetCell = { value: values[r]![c]! };
       if (cell.fill) out_.fill = cell.fill;
       const color = textOn(cell.fill);
       if (color) out_.color = color;
@@ -273,6 +392,21 @@ export function pageSheet(items: readonly PageItem[], name: string): Sheet {
   const rows: (SheetCell | null)[][] = [];
   const widths: number[] = [];
   let previous: PageItem['kind'] | null = null;
+  // Lines cut into as many columns, one after another, are read together, as the table they likely are.
+  const lines = new Map<PageItem, (SheetValue | null)[]>();
+  const textsOf = (item: LineItem) => (item.cells.length > 1 ? (rtl ? [...item.cells].reverse() : item.cells).map((c) => c.text) : [item.text]);
+  for (let k = 0; k < items.length; ) {
+    const run: LineItem[] = [];
+    for (; k < items.length; k += 1) {
+      const item = items[k]!;
+      if (item.kind !== 'line' || (run.length > 0 && (item.cells.length < 2 || item.cells.length !== run[0]!.cells.length))) break;
+      run.push(item);
+    }
+    if (run.length === 0) k += 1;
+    // Alone on its line, "(123)" is a page's number.
+    else if (run.length === 1 && run[0]!.cells.length < 2) lines.set(run[0]!, [valueOf(run[0]!.text, bracketed(run[0]!.text) !== null ? false : undefined)]);
+    else tableValues(run.map(textsOf)).forEach((values, i) => lines.set(run[i]!, values));
+  }
   for (const item of items) {
     if (item.kind === 'table') {
       if (previous !== null) rows.push([]);
@@ -285,8 +419,7 @@ export function pageSheet(items: readonly PageItem[], name: string): Sheet {
       continue;
     }
     if (previous === 'table') rows.push([]);
-    const cells = item.cells.length > 1 ? (rtl ? [...item.cells].reverse() : item.cells).map((c) => c.text) : [item.text];
-    rows.push(cells.map((text) => ({ value: valueOf(text) })));
+    rows.push(lines.get(item)!.map((value) => value && { value }));
     previous = 'line';
   }
   return { name, rtl, rows: trim(rows), widths };
@@ -333,6 +466,21 @@ export function linkSheets(sheets: readonly Sheet[], linked: readonly { text: st
       const found = usable.find((l) => cell.value.text.includes(l.text.trim()));
       if (found) cell.link = found.uri;
     }
+  }
+}
+
+/**
+ * Puts the signs round the numbers that stand from the left in cells that
+ * hold words as well (`numbers.ts`). A cell of nothing but a number is as it
+ * was: no letter turns it, and what is copied out of it stays clean.
+ */
+export function signSheets(sheets: readonly Sheet[], find: FindNumbers): void {
+  for (const { value } of sheets.flatMap((sheet) => sheet.rows.flat()).flatMap((cell) => cell ?? [])) {
+    const first = value.kind === 'text' ? /\p{L}/u.exec(value.text)?.[0] : undefined;
+    if (!first) continue;
+    // Excel lays a cell out from the side of its first letter.
+    const rtl = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(first);
+    value.text = signed(value.text, find(value.text), { rtl }).text;
   }
 }
 
@@ -411,7 +559,7 @@ export function joinWrapped(table: TableItem): TableItem {
       own.length > 0 &&
       theirs.length >= 2 &&
       own.length < theirs.length &&
-      own.every((c) => theirs.includes(c) && row[c]!.columns === above[c]!.columns && parseNumber(row[c]!.text.trim()) === null) &&
+      own.every((c) => theirs.includes(c) && row[c]!.columns === above[c]!.columns && readNumber(row[c]!.text.trim()) === null) &&
       close();
     if (!rest) {
       rows.push(row.map((cell) => (cell ? { ...cell } : null)));
@@ -522,6 +670,14 @@ export function fillCells(table: TableItem, rgba: Uint8Array, width: number, hei
   });
 }
 
+/**
+ * How far a dot may be from the colour most of a cell is and still be it, in
+ * each of red, green and blue. The coarse colours alone have edges: a shade
+ * that slowly changes crosses one, and that cell alone was left white between
+ * its green neighbours, another cell on a Mac (2027-01-01).
+ */
+const SHADE_NEAR = 16;
+
 /** The colour most of a box of the picture is, `RRGGBB`, if it is 60% of it and not white. */
 function mostColour(rgba: Uint8Array, width: number, height: number, x0: number, y0: number, x1: number, y1: number): string | null {
   const [left, top] = [Math.max(0, Math.floor(x0)), Math.max(0, Math.floor(y0))];
@@ -531,7 +687,7 @@ function mostColour(rgba: Uint8Array, width: number, height: number, x0: number,
   const step = Math.max(1, Math.floor(Math.sqrt(((right - left) * (bottom - top)) / 400)));
   // Each colour, a little coarse so antialiasing and noise fall together, with its pixels' sums.
   const counts = new Map<number, [n: number, r: number, g: number, b: number]>();
-  let total = 0;
+  const dots: [number, number, number][] = [];
   for (let y = top; y < bottom; y += step) {
     for (let x = left; x < right; x += step) {
       const k = (y * width + x) * 4;
@@ -544,14 +700,18 @@ function mostColour(rgba: Uint8Array, width: number, height: number, x0: number,
         seen[2] += g;
         seen[3] += b;
       } else counts.set(key, [1, r, g, b]);
-      total += 1;
+      dots.push([r, g, b]);
     }
   }
   let best: [number, number, number, number] | null = null;
   for (const seen of counts.values()) if (!best || seen[0] > best[0]) best = seen;
-  if (!best || best[0] < total * 0.6) return null;
-  const count = best[0];
-  const [r, g, b] = [best[1], best[2], best[3]].map((sum) => Math.round(sum / count)) as [number, number, number];
+  if (!best) return null;
+  const [n, ...sums] = best;
+  const middle = sums.map((sum) => sum / n);
+  const same = dots.filter((dot) => dot.every((v, k) => Math.abs(v - middle[k]!) <= SHADE_NEAR));
+  if (same.length < dots.length * 0.6) return null;
+  // A plain shade is the colour most of it is; one that changes, its middle.
+  const [r, g, b] = (n >= dots.length * 0.6 ? middle : [0, 1, 2].map((k) => same.reduce((sum, dot) => sum + dot[k]!, 0) / same.length)).map(Math.round) as [number, number, number];
   if (r >= 240 && g >= 240 && b >= 240) return null;
   return [r, g, b].map((v) => v.toString(16).padStart(2, '0').toUpperCase()).join('');
 }

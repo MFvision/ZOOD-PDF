@@ -15,6 +15,9 @@ tests/corpus/**/generated-large/
 # Local toolchain helpers for this machine (see .tools/env.sh); never committed.
 .tools/
 
+# Microsoft's C++ runtime, put there by the Windows build itself (apps/desktop/src-tauri/build.rs).
+apps/desktop/src-tauri/resources/windows/runtime/
+
 # Agent worktrees (Claude Code); each is its own checkout.
 .claude/worktrees/
 

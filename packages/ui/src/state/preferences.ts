@@ -1,5 +1,10 @@
+import { clearFailure, onlyLogged, reportFailure } from '../core/failures';
 import type { Lang } from '../i18n/messages';
 import type { PremiumLook } from '../styles/premiumThemes';
+import { keepBeside, putBackKept } from './keptBeside';
+
+// Before the first read, which is as the settings' own module loads.
+putBackKept();
 
 /** Everything remembered between sessions (names only, no document bytes). */
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -38,21 +43,55 @@ function kindOf(value: unknown): string {
  * stored value, and its caller checks the value itself.
  */
 export function readJson<T>(key: string, fallback: T): T {
+  let raw: string | null | undefined;
   try {
-    const raw = globalThis.localStorage?.getItem(key);
+    raw = globalThis.localStorage?.getItem(key);
     if (!raw) return fallback;
     const value: unknown = JSON.parse(raw);
-    return fallback === null || kindOf(value) === kindOf(fallback) ? (value as T) : fallback;
+    if (fallback === null || kindOf(value) === kindOf(fallback)) return value as T;
   } catch {
-    return fallback;
+    /* set aside below */
+  }
+  // Stored, and not what was written (cut short, another shape): the
+  // fallback is used, and what was there is kept beside it before the next
+  // write replaces it. One damaged entry used to put every setting back to
+  // its default for good, with nothing left to recover from.
+  if (raw) setAside(key, raw);
+  return fallback;
+}
+
+/** Where a stored value that could not be read is kept (the latest one). */
+export const damagedKey = (key: string) => `${key}.damaged`;
+
+function setAside(key: string, raw: string): void {
+  try {
+    if (globalThis.localStorage?.getItem(damagedKey(key)) !== raw) globalThis.localStorage?.setItem(damagedKey(key), raw);
+  } catch (error) {
+    onlyLogged(`setting aside the stored ${key}`)(error);
   }
 }
 
+/** A write has failed and was said; said again only after one has worked. */
+let writeFailed = false;
+
+/**
+ * Stores `value`. When storage refuses (full, or blocked for this window)
+ * the choice holds for now and is said to be forgotten at the next start
+ * (`failure.settingKept`), once, not at every change.
+ */
 export function writeJson(key: string, value: unknown): void {
   try {
-    globalThis.localStorage?.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage unavailable: preferences simply are not remembered */
+    const text = JSON.stringify(value);
+    globalThis.localStorage?.setItem(key, text);
+    keepBeside(key, text);
+    if (writeFailed) {
+      writeFailed = false;
+      clearFailure('settingKept');
+    }
+  } catch (error) {
+    if (writeFailed) return;
+    writeFailed = true;
+    reportFailure('settingKept', error);
   }
 }
 
@@ -96,6 +135,33 @@ export function readPreferences(): Preferences {
   return sanitizePreferences(readJson<unknown>(PREFERENCES_KEY, {}));
 }
 
+/**
+ * What a newer version of the app keeps here under names this one does not
+ * know, carried along with every change: going back to an older version (a
+ * rolled-back update) and forward again loses nothing chosen there. Small
+ * values only, and not many: a damaged entry is not carried for ever. (The
+ * settings do the same: `unknownOf` in `settings.ts`.)
+ */
+function carried(raw: unknown, known: Preferences): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, unknown> = {};
+  let room = 40;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key in known || !/^[\w.-]{1,60}$/.test(key) || value === undefined) continue;
+    let size = Infinity;
+    try {
+      size = JSON.stringify(value)?.length ?? Infinity;
+    } catch {
+      /* not something that can be kept */
+    }
+    if (size > 4000 || room-- <= 0) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 export function writePreferences(patch: Partial<Preferences>): void {
-  writeJson(PREFERENCES_KEY, { ...readPreferences(), ...patch });
+  const stored = readJson<unknown>(PREFERENCES_KEY, {});
+  const known = sanitizePreferences(stored);
+  writeJson(PREFERENCES_KEY, { ...carried(stored, known), ...known, ...patch });
 }

@@ -96,6 +96,45 @@ describe('making the PDF', () => {
     await expect(createPdf([broken], { paper: 'auto', orientation: 'auto', margin: 'small' }, env)).rejects.toThrow(/E_CREATE/);
   });
 
+  it('names a scan some of whose pages could not be read, wherever it is in the list', async () => {
+    const { env } = fakeCore();
+    const answering: CreateEnvironment = {
+      ...env,
+      async callStatic<T>(op: string, args: unknown, blobs: ArrayBuffer[]) {
+        const reply = await env.callStatic<T>(op, args, blobs);
+        return op === 'create.images' ? { ...reply, result: { pages: 2, leftOut: [], cutShort: [1] } as T } : reply;
+      },
+    };
+    const heic: CreateFile = { name: 'photo.heic', bytes: new TextEncoder().encode('\0\0\0\x18ftypheic').buffer as ArrayBuffer };
+    const result = await createPdf([heic, fixture('picture.gif'), fixture('scan-2pages.tiff')], { paper: 'auto', orientation: 'auto', margin: 'small' }, answering);
+    expect(result.report.unreadable).toEqual(['photo.heic']);
+    expect(result.report.cutShort).toEqual(['scan-2pages.tiff']);
+  });
+
+  it('says a picture is too large, not that it could not be read', async () => {
+    const { env } = fakeCore();
+    const photo = (name: string): CreateFile => ({ ...fixture('picture.gif'), name });
+    const options = { paper: 'auto', orientation: 'auto', margin: 'small' } as const;
+    // The engine: which of these it takes, as `create.images` answers.
+    const core = (wrong: Record<number, 'large' | 'broken'>[]): CreateEnvironment => ({
+      ...env,
+      async callStatic<T>(op: string, args: unknown, blobs: ArrayBuffer[]) {
+        const now = wrong.shift() ?? {};
+        const of = (why: string) => Object.keys(now).map(Number).filter((k) => now[k] === why);
+        if (Object.keys(now).length === blobs.length) throw new Error(of('broken').length > 0 ? 'E_IMAGE: none of the pictures could be read' : 'E_IMAGE_LARGE: every picture is too large');
+        const reply = await env.callStatic<T>(op, args, blobs);
+        return { ...reply, result: { pages: 1, leftOut: of('broken'), tooLarge: of('large'), cutShort: [] } as T };
+      },
+    });
+    const some = await createPdf([photo('a.jpg'), photo('poster.jpg'), photo('torn.jpg')], options, core([{ 1: 'large', 2: 'broken' }]));
+    expect(some.report).toMatchObject({ tooLarge: ['poster.jpg'], unreadable: ['torn.jpg'] });
+    await expect(createPdf([photo('poster.jpg')], options, core([{ 0: 'large' }]))).rejects.toMatchObject({ tooLarge: ['poster.jpg'], unreadable: [] });
+    // None could be used, each for its own reason: asked one at a time.
+    await expect(
+      createPdf([photo('poster.jpg'), photo('torn.jpg')], options, core([{ 0: 'large', 1: 'broken' }, { 0: 'large' }, { 0: 'broken' }])),
+    ).rejects.toMatchObject({ tooLarge: ['poster.jpg'], unreadable: ['torn.jpg'] });
+  });
+
   it('takes a picture only a browser reads once the browser has made it a PNG', async () => {
     const { env, calls } = fakeCore({ decode: true });
     const heic: CreateFile = { name: 'photo.heic', bytes: new TextEncoder().encode('\0\0\0\x18ftypheic').buffer as ArrayBuffer };

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { orReport } from '../core/failures';
 import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
 import { formatBytes } from '../home/useLibraryIndex';
 import { refreshVoices } from './readAloud';
-import { cancelNeuralDownload, deleteNeuralVoice, downloadNeuralVoice, neuralPacks } from './neural';
+import { cancelNeuralDownload, deleteNeuralVoice } from './neural';
 import type { NeuralPack } from './neural';
+import { downloadPack, reloadPacks, usePacks } from './usePacks';
 
 /** What each pack brings, as the settings say it. */
 const PACK_NOTE: Record<string, TKey> = {
@@ -22,39 +23,13 @@ const PACK_NOTE: Record<string, TKey> = {
  */
 export function NaturalVoices({ onlyFirst = false }: { onlyFirst?: boolean }) {
   const { t, lang } = useI18n();
-  const [packs, setPacks] = useState<NeuralPack[]>([]);
-  const [progress, setProgress] = useState<Record<string, number>>({});
-  const [failed, setFailed] = useState<string | null>(null);
-
-  const reload = async () => {
-    setPacks(await neuralPacks());
-    refreshVoices();
-  };
-  useEffect(() => {
-    let live = true;
-    void neuralPacks().then((listed) => {
-      if (live) setPacks(listed);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  const download = async (pack: NeuralPack) => {
-    setFailed(null);
-    setProgress((now) => ({ ...now, [pack.id]: 0 }));
-    setPacks((now) => now.map((p) => (p.id === pack.id ? { ...p, state: 'downloading' } : p)));
-    try {
-      await downloadNeuralVoice(pack.id, (received, total) => setProgress((now) => ({ ...now, [pack.id]: total > 0 ? received / total : 0 })));
-    } catch (error) {
-      if (!String(error).includes('E_CANCELLED')) setFailed(pack.id);
-    }
-    await reload();
-  };
+  const { packs, share, failed } = usePacks();
 
   const remove = async (pack: NeuralPack) => {
-    await deleteNeuralVoice(pack.id).catch(() => undefined);
-    await reload();
+    // Still listed after Delete, with no reason: now the reason is said.
+    await orReport('voiceDelete', () => deleteNeuralVoice(pack.id));
+    await reloadPacks();
+    refreshVoices();
   };
 
   const shown = onlyFirst ? packs.slice(0, 1).filter((pack) => pack.state !== 'ready') : packs;
@@ -76,13 +51,13 @@ export function NaturalVoices({ onlyFirst = false }: { onlyFirst?: boolean }) {
               </button>
             ) : pack.state === 'downloading' ? (
               <>
-                <progress max={1} value={progress[pack.id] ?? 0} aria-label={t('readAloud.downloadingVoice', { percent: Math.round((progress[pack.id] ?? 0) * 100) })} />
+                <progress max={1} value={share[pack.id] ?? 0} aria-label={t('readAloud.downloadingVoice', { percent: Math.round((share[pack.id] ?? 0) * 100) })} />
                 <button type="button" className="prefs-button" onClick={() => cancelNeuralDownload(pack.id)}>
                   {t('readAloud.stopDownload')}
                 </button>
               </>
             ) : (
-              <button type="button" className="prefs-button" onClick={() => void download(pack)}>
+              <button type="button" className="prefs-button" onClick={() => void downloadPack(pack)}>
                 {t('readAloud.downloadVoice', { size: formatBytes(pack.bytes, lang) })}
               </button>
             )}

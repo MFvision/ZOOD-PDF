@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { chooseTool, embedDocument, embedTiles, enterEditText, openPdf, pendingRedactions, test } from './helpers';
-import { callOn, core, readable, spellings, textOf } from './pdfBytes';
+import { callOn, core, lettersOf, pagesOf, readable, spellings, textOf } from './pdfBytes';
 
 const fixture = (path: string) => fileURLToPath(new URL(`../../../tests/fixtures/${path}`, import.meta.url));
 /** English in a standard font (its words literally in the content stream) and Arabic written by Warraq's core. */
@@ -14,10 +14,34 @@ const CONTRACT = fixture('redact/contract.pdf');
  * with the name and a phone number (tests/fixtures/redact/make_turned.py).
  */
 const TURNED = fixture('redact/turned.pdf');
+/** Letters whose hamza or madda is a character of its own (tests/fixtures/search/make_two_part_letters.py). */
+const TWO_PARTS = fixture('search/two-part-letters.pdf');
 /** Opens without a password; its permissions forbid changing its content (make_locked.py). */
 const LOCKED = fixture('redact/locked.pdf');
 /** Four layers, one named in Arabic (tests/fixtures/layers/make.py); "Always shown" is in none. */
 const LAYERS = fixture('layers/layers.pdf');
+
+/** Names after ال, printed by Chrome in Amiri. */
+const AMIRI_NAMES = fixture('redact/names-after-al-amiri.pdf');
+/** Four forms filled in over lines of underscores, dots and dashes (tests/fixtures/search/make_filled_blanks.cjs). */
+const FILLED_LINES = fixture('search/filled-lines.pdf');
+const corpus = (path: string) => fileURLToPath(new URL(`../../../tests/corpus/arabic/${path}`, import.meta.url));
+
+/**
+ * Words whose mark touched a letter that is not theirs, or missed one that is,
+ * and how often each stands on the first page, or all that is found for it
+ * (2027-01-01).
+ */
+const NEIGHBOURS: [what: string, file: string, word: string, times: number | string][] = [
+  ['the line above, in a Google Docs file', 'realworld/D_gdocs_digital_safety_guide_ar_skia_m130.pdf', 'لمساعدك', 1],
+  ['the line above, in a Word file', 'realworld/A_worldbank_malpass_g7_briefing_AR_word2016_pdftools.pdf', 'مرحلة', 1],
+  ['the letter it is joined to', 'generated/chrome-windows-arial-tahoma-times.pdf', 'فاتورة', 2],
+  ['the next word, in Nastaliq', 'generated/chrome-nastaliq-urdu-prose.pdf', 'میں', 2],
+  ['its own vowel signs under the line', 'generated/coretext-albayan-tashkeel.pdf', 'اللهِ', 1],
+  // Found inside «الْكِتَابَ» too, whose ل stays with its sukun, which stands
+  // right between the two (L132).
+  ['its own vowel sign that leans out of it', 'generated/coretext-albayan-tashkeel.pdf', 'كِتَابٍ', 'كِتَابَكِتَابًكِتَابٌكِتَابٍ'],
+];
 
 const panel = (page: Page) => page.locator('.pane-end');
 
@@ -103,6 +127,105 @@ test.describe('Redact: find and redact', () => {
     // The check can see: what was kept is there, spelled one of those ways.
     expect(spellings('Keep this line').some((spelling) => raw.includes(spelling))).toBe(true);
     expect(spellings('شركة').some((spelling) => raw.includes(spelling))).toBe(true);
+  });
+
+  for (const [what, file, word, times] of NEIGHBOURS) {
+    test(`«${word}» goes with its own letters and no other: ${what}`, async ({ page, stayLocal: _ }, info) => {
+      const original = corpus(file);
+      await page.goto('/');
+      await openPdf(page, original);
+      await chooseTool(page, 'Redact');
+      await find(page, word);
+      await panel(page).getByRole('button', { name: /^Mark selected/ }).click();
+      await expect.poll(() => pendingRedactions(page)).toBeGreaterThan(0);
+      await panel(page).getByRole('button', { name: 'Apply redactions', exact: true }).click();
+      await expect.poll(() => pendingRedactions(page)).toBe(0);
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
+      ]);
+      const saved = info.outputPath('saved.pdf');
+      await download.saveAs(saved);
+
+      // What the page lost, letter by letter, as Chrome's reader has both files.
+      const after = await lettersOf(saved);
+      const lost = (await lettersOf(original)).filter(
+        (was) => !after.some((is) => is.char === was.char && Math.abs(is.left - was.left) < 0.6 && Math.abs(is.top - was.top) < 0.6),
+      );
+      const sorted = (letters: string[]) => letters.sort().join('');
+      expect(sorted(lost.map((letter) => letter.char))).toBe(sorted([...(typeof times === 'number' ? word.repeat(times) : times)]));
+    });
+  }
+
+  // Amiri draws the ح of «الحداد» under the ل before it: the mark was drawn
+  // in off it, and «الح» stayed on the page (L73, 2027-01-01).
+  test('a name looked for without its ال leaves none of its letters, in Amiri', async ({ page, stayLocal: _ }, info) => {
+    await page.goto('/');
+    await openPdf(page, AMIRI_NAMES);
+    await chooseTool(page, 'Redact');
+    await find(page, 'حداد');
+    await panel(page).getByRole('button', { name: /^Mark selected/ }).click();
+    await expect.poll(() => pendingRedactions(page)).toBeGreaterThan(0);
+    await panel(page).getByRole('button', { name: 'Apply redactions', exact: true }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(0);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
+    ]);
+    const saved = info.outputPath('saved.pdf');
+    await download.saveAs(saved);
+
+    const count = async (path: string, letter: string) => (await lettersOf(path)).filter(({ char }) => char === letter).length;
+    for (const [letter, times] of [['ح', 1], ['د', 2]] as const) {
+      expect(await count(saved, letter), letter).toBe((await count(AMIRI_NAMES, letter)) - times);
+    }
+    // And the names beside it are whole.
+    expect(await count(saved, 'خ')).toBe(await count(AMIRI_NAMES, 'خ'));
+  });
+
+  // Read letter by letter with the line's signs between, no name or number
+  // that someone had filled in was found (L93, 2027-01-01).
+  test('what is filled in on a form\'s line is found, redacted and gone', async ({ page, stayLocal: _ }, info) => {
+    await page.goto('/');
+    await openPdf(page, FILLED_LINES);
+    await chooseTool(page, 'Redact');
+    await find(page, '0551234567');
+    await expect(results(page)).toHaveCount(4);
+    await find(page, 'سارة محمد العلي');
+    await expect(results(page)).toHaveCount(4);
+    await panel(page).getByRole('button', { name: 'Mark selected (4)' }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(4);
+    await panel(page).getByRole('button', { name: 'Apply redactions', exact: true }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(0);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
+    ]);
+    const saved = info.outputPath('saved.pdf');
+    await download.saveAs(saved);
+    // Read by PDFium, whose order is not ours: letters are counted, of all four pages.
+    const all = (await pagesOf(saved)).map(({ text }) => text).join('');
+    const count = (letter: string) => all.split(letter).length - 1;
+    for (const letter of ['ح', 'ر', 'ة']) expect(count(letter), letter).toBe(0);
+    // The س of «الاسم» stays, and every number.
+    expect(count('س')).toBe(4);
+    expect(count('7')).toBe(4);
+  });
+
+  test('a word whose hamza the file stores apart is found, redacted and gone', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, TWO_PARTS);
+    await chooseTool(page, 'Redact');
+    await find(page, 'شاطئ');
+    await expect(results(page)).toHaveCount(2);
+    await panel(page).getByRole('button', { name: 'Mark selected (2)' }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(2);
+    await panel(page).getByRole('button', { name: 'Apply redactions', exact: true }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(0);
+    const text = await textOf(await save(page, 'redact-two-parts'));
+    // Neither spelling is left, nor the hamza alone; the rest of both lines is.
+    expect(text).not.toMatch(/شاط|\u0649\u0654/);
+    for (const kept of ['البحر', 'شؤون ورئيس', 'في حرف واحد']) expect(text).toContain(kept);
   });
 
   test('on turned pages, slanting and upright lines and in a footer, only the word is marked, and it is gone', async ({

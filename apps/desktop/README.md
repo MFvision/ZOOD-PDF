@@ -210,6 +210,7 @@ the WASM build (`E_PARSE`, `E_PASSWORD`, `E_RENDER`, `E_NOT_FOUND`).
 | `doc_close(handle)` → `bool`                            | drops the document; closing twice is a no-op                                                                                                                                                                                                                            |
 | `doc_page_count(handle)` → `u32`                        |                                                                                                                                                                                                                                                                         |
 | `doc_page_size(handle, index)` → `[f32; 2]`             | points, after `/Rotate`                                                                                                                                                                                                                                                 |
+| `doc_page_sizes(handle)` → `[[f32; 2]]`                 | every page at once: opening a long file is one trip, not one a page                                                                                                                                                                                                     |
 | `doc_render_page(handle, index, scale)` → `ArrayBuffer` | raw body: `width` u32 LE + `height` u32 LE + RGBA8. A 2000×2800 page is ~22 MB of pixels; JSON would be ~3× that in digits                                                                                                                                              |
 | `doc_extract_text(handle, index)` → `string`            | logical-order text, lines joined by `\n`                                                                                                                                                                                                                                |
 | `doc_text_lines(handle, index)` → `TextLine[]`          | JSON `{text, x, y, width, height, direction}`                                                                                                                                                                                                                           |
@@ -233,8 +234,9 @@ and everything else go through the same `warraq-core` calls on every target: onl
 This crate therefore depends on `warraq-core` with `features = ["pdfium"]`. At startup `core_bridge::setup`
 sets `PDFIUM_LIB_DIR` to the first directory that actually holds the library:
 
-1. `$PDFIUM_LIB_DIR`, if it is already set — **that always wins**, so you can point the app at another build:
-   `PDFIUM_LIB_DIR=/path/to/lib pnpm --filter @warraq/desktop dev`
+1. debug builds only: `$PDFIUM_LIB_DIR`, if it is already set to a full path, so you can point the app at another
+   build: `PDFIUM_LIB_DIR=/path/to/lib pnpm --filter @warraq/desktop dev`. A release build ignores it: it loads
+   the app's own library or none (2027-01-01)
 2. the bundled resource (`محرر PDF.app/Contents/Resources/resources/pdfium/`)
 3. debug builds only: `src-tauri/resources/pdfium/`, then `.tools/pdfium/mac/lib/` at the repository root — so
    `tauri dev` works before anything has been bundled

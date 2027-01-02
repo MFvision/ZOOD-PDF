@@ -35,6 +35,10 @@ const FLAG_RADIO: i64 = 1 << 15;
 const FLAG_PUSH: i64 = 1 << 16;
 const FLAG_COMBO: i64 = 1 << 17;
 const FLAG_EDIT: i64 = 1 << 18;
+/// A text field whose letters go one to a box (table 229), and boxes in a row
+/// at most.
+const FLAG_COMB: i64 = 1 << 24;
+const MAX_COMB: usize = 100;
 /// Options a choice field is written or read with at most.
 const MAX_OPTIONS: usize = 500;
 
@@ -76,6 +80,8 @@ pub struct FormField {
     pub value: String,
     pub tooltip: Option<String>,
     pub read_only: bool,
+    /// The most characters a text field takes (`/MaxLen`), where it says.
+    pub max_length: Option<usize>,
     pub widgets: Vec<Widget>,
     pub keystroke: Option<String>,
     pub format: Option<String>,
@@ -154,6 +160,10 @@ pub struct NewField {
     /// A choice field's options; a radio button's first entry is what it
     /// stands for (its `/Opt` entry: Arabic is kept as it is written).
     pub options: Vec<String>,
+    /// A row of this many letter boxes: a text field that takes as many
+    /// letters, one to a box. A date in boxes is one too, kept as typed: its
+    /// pattern would write slashes there is no box for.
+    pub comb: Option<usize>,
 }
 
 /// How a field's value is shown and what it accepts.
@@ -665,6 +675,7 @@ impl PdfDocument {
                 .map(|t| self.form_value(t))
                 .and_then(|t| t.as_str().ok().map(decode_text_string)),
             read_only: here.flags & FLAG_READ_ONLY != 0,
+            max_length: here.max_length.filter(|_| kind == FieldKind::Text),
             widgets,
             keystroke: script(b"K"),
             format: script(b"F"),
@@ -814,7 +825,7 @@ impl PdfDocument {
     }
 
     /// The same for an array.
-    fn update_array(
+    pub(crate) fn update_array(
         &mut self,
         owner: ObjectId,
         key: &[u8],
@@ -1143,13 +1154,21 @@ impl PdfDocument {
                     // A size the box holds, not 0 ("fit"): viewers that edit
                     // a field in place (EmbedPDF among them) take the size
                     // literally, and at 0 nothing typed shows or is kept.
-                    let size = (h * 0.6).clamp(7.0, 12.0).round();
+                    let boxes = field.comb.filter(|n| (2..=MAX_COMB).contains(n));
+                    // A letter to a box: no larger than its widest fits.
+                    let widest = boxes.map_or(f32::MAX, |n| w / n as f32);
+                    let size = (h * 0.6).clamp(7.0, 12.0).min(widest).max(4.0).round();
                     dict.set("DA", Object::string_literal(format!("/Helv {size} Tf 0 g")));
                     dict.set("Q", Object::Integer(if field.rtl { 2 } else { 0 }));
+                    if let Some(n) = boxes {
+                        dict.set("Ff", Object::Integer(FLAG_COMB));
+                        dict.set("MaxLen", Object::Integer(n as i64));
+                    }
                     let n = self.doc.add_object(empty_appearance(w, h, true, matrix));
                     dict.set("AP", Dictionary::from_iter([("N", Object::Reference(n))]));
                     let pattern = field.pattern.clone().unwrap_or_else(|| "dd/mm/yyyy".into());
                     let format = match kind {
+                        _ if boxes.is_some() => None,
                         "date" => Some(FormatSpec::Date { pattern }),
                         "hijri" => Some(FormatSpec::Hijri {
                             pattern,
@@ -1390,6 +1409,7 @@ impl PdfDocument {
 struct Inherited {
     kind: Option<Vec<u8>>,
     flags: i64,
+    max_length: Option<usize>,
     value: Option<Object>,
     options: Option<Object>,
     actions: BTreeMap<Vec<u8>, String>,
@@ -1407,6 +1427,15 @@ impl Inherited {
             if let Ok(flags) = doc.form_value(ff).as_i64() {
                 next.flags = flags;
             }
+        }
+        if let Ok(max) = dict.get(b"MaxLen") {
+            // 0 or less is no limit a reader keeps to.
+            next.max_length = doc
+                .form_value(max)
+                .as_i64()
+                .ok()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n > 0);
         }
         if let Ok(v) = dict.get(b"V") {
             next.value = Some(doc.form_value(v));
@@ -1615,7 +1644,7 @@ fn calculation_order(
 
 /// The matrix of a widget's appearance on a page turned by `turn`, so what
 /// it draws stands upright as the page is shown (`/MK /R`).
-fn rotation_matrix(turn: i64, w: f32, h: f32) -> Option<Object> {
+pub(crate) fn rotation_matrix(turn: i64, w: f32, h: f32) -> Option<Object> {
     let m: [f32; 6] = match turn {
         90 => [0.0, 1.0, -1.0, 0.0, h, 0.0],
         180 => [-1.0, 0.0, 0.0, -1.0, w, h],
@@ -1625,7 +1654,7 @@ fn rotation_matrix(turn: i64, w: f32, h: f32) -> Option<Object> {
     Some(Object::Array(m.iter().map(|v| Object::Real(*v)).collect()))
 }
 
-fn form_xobject(w: f32, h: f32, matrix: Option<Object>, content: Vec<u8>) -> Stream {
+pub(crate) fn form_xobject(w: f32, h: f32, matrix: Option<Object>, content: Vec<u8>) -> Stream {
     let mut dict = Dictionary::from_iter([
         ("Type", Object::Name(b"XObject".to_vec())),
         ("Subtype", Object::Name(b"Form".to_vec())),
@@ -1662,7 +1691,7 @@ fn empty_appearance(w: f32, h: f32, text: bool, matrix: Option<Object>) -> Strea
 }
 
 /// A circle round `(cx, cy)` as four Bézier quarters.
-fn circle(cx: f32, cy: f32, r: f32) -> String {
+pub(crate) fn circle(cx: f32, cy: f32, r: f32) -> String {
     let k = 0.5523 * r;
     let p = |x: f32, y: f32| format!("{x:.2} {y:.2}");
     format!(
@@ -1699,7 +1728,7 @@ fn radio_appearance(w: f32, h: f32, on: bool, matrix: Option<Object>) -> Stream 
 
 /// A check box's appearance: a tick when on, nothing when off. Drawn as a
 /// path, so it needs no font in any reader.
-fn check_appearance(w: f32, h: f32, on: bool, matrix: Option<Object>) -> Stream {
+pub(crate) fn check_appearance(w: f32, h: f32, on: bool, matrix: Option<Object>) -> Stream {
     let content = if on {
         let s = w.min(h);
         let (ox, oy) = ((w - s) / 2.0, (h - s) / 2.0);
@@ -1745,6 +1774,7 @@ mod tests {
             rtl: true,
             pattern: None,
             options: Vec::new(),
+            comb: None,
         }
     }
 

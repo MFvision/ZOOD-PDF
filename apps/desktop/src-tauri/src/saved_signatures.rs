@@ -112,25 +112,72 @@ pub fn unseal(key: &[u8; 32], bytes: &[u8]) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// The kept signatures, as the JSON the interface wrote; `None` when there
-/// are none, or when they cannot be read any more (the key is gone from the
-/// credential store, the file is damaged): the person draws one again, and
-/// the app opens as it would the first time.
-pub fn load(file: &Path, slot: &dyn KeySlot) -> Result<Option<String>, String> {
-    let bytes = match std::fs::metadata(file) {
-        Ok(meta) if meta.len() as usize > MAX_BYTES + 1024 => return Ok(None),
-        Ok(_) => std::fs::read(file).map_err(|e| format!("E_IO: {}: {e}", file.display()))?,
-        Err(_) => return Ok(None),
-    };
-    let Some(key) = slot.read()?.as_deref().and_then(key_from) else {
+/// The signatures are on disk and cannot be read (the key is gone from the
+/// credential store, the file is damaged). Not "none kept": the interface
+/// says so, and `store` sets the file aside instead of writing over it.
+pub const DAMAGED: &str = "E_SIGNATURES_DAMAGED";
+
+/// Where the file from before the last save is kept: one earlier good copy.
+pub fn previous_path(file: &Path) -> PathBuf {
+    file.with_extension("bin.prev")
+}
+
+/// What is sealed in `file`: `Ok(None)` when there is no such file, the
+/// JSON when it opens under `key`, `E_SIGNATURES_DAMAGED` when it is there
+/// and does not, and the system's error when it cannot be read at all.
+fn open_file(file: &Path, key: Option<&[u8; 32]>) -> Result<Option<String>, String> {
+    match std::fs::metadata(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("E_IO: {}: {e}", file.display())),
+        Ok(meta) if meta.len() as usize > MAX_BYTES + 1024 => {
+            return Err(format!("{DAMAGED}: the file is larger than any we wrote"))
+        }
+        Ok(_) => {}
+    }
+    let Some(bytes) = crate::kept::read(file)? else {
         return Ok(None);
     };
-    Ok(unseal(&key, &bytes).and_then(|json| String::from_utf8(json).ok()))
+    key.and_then(|key| unseal(key, &bytes))
+        .and_then(|json| String::from_utf8(json).ok())
+        .map(Some)
+        .ok_or_else(|| format!("{DAMAGED}: the kept signatures cannot be opened"))
+}
+
+/// The kept signatures, as the JSON the interface wrote; `None` only when
+/// none were ever kept. When the file cannot be opened (or is gone while
+/// the copy from before the last save is still there), that earlier copy
+/// answers; when it cannot either, the error says the signatures are
+/// damaged, so nothing reads them as "none" and writes over them.
+pub fn load(file: &Path, slot: &dyn KeySlot) -> Result<Option<String>, String> {
+    // Nothing kept: the credential store is not asked (a Mac would show its
+    // keychain question to someone who never made a signature).
+    if !file.exists() && !previous_path(file).exists() {
+        return Ok(None);
+    }
+    let key = slot.read()?.as_deref().and_then(key_from);
+    let damage = match open_file(file, key.as_ref()) {
+        Ok(Some(json)) => return Ok(Some(json)),
+        Ok(None) => None,
+        Err(e) if e.starts_with(DAMAGED) => Some(e),
+        Err(e) => return Err(e),
+    };
+    match (open_file(&previous_path(file), key.as_ref()), damage) {
+        (Ok(Some(json)), _) => Ok(Some(json)),
+        (_, Some(damage)) => Err(damage),
+        (Ok(None), None) => Ok(None),
+        // Only the copy from before is there and it does not open: nothing
+        // is kept that can be read, and nothing current is at risk.
+        (Err(e), None) if e.starts_with(DAMAGED) => Ok(None),
+        (Err(e), None) => Err(e),
+    }
 }
 
 /// Keeps `json`, sealed under the key in `slot` (made the first time). It is
 /// written beside the old file and renamed over it, so a crash halfway
-/// leaves the old signatures whole.
+/// leaves the old signatures whole. The file it replaces is not destroyed:
+/// one that opens becomes the copy from before (`previous_path`), and one
+/// that does not open (damaged, or sealed under a key that is gone) is set
+/// aside as `saved-signatures.bin.damaged`.
 pub fn store(file: &Path, slot: &dyn KeySlot, json: &str) -> Result<(), String> {
     let key = match slot.read()?.as_deref().and_then(key_from) {
         Some(key) => key,
@@ -142,8 +189,22 @@ pub fn store(file: &Path, slot: &dyn KeySlot, json: &str) -> Result<(), String> 
     };
     let sealed = seal(&key, &random::<NONCE_LEN>()?, json.as_bytes())?;
     let temp = file.with_extension("bin.writing");
-    std::fs::write(&temp, sealed).map_err(|e| format!("E_IO: {}: {e}", temp.display()))?;
-    std::fs::rename(&temp, file).map_err(|e| {
+    crate::kept::write(&temp, &sealed)?;
+    let aside = match open_file(file, Some(&key)) {
+        Ok(None) => None,
+        Ok(Some(_)) => Some(previous_path(file)),
+        Err(e) if e.starts_with(DAMAGED) => Some(crate::kept::damaged_path(file)),
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp);
+            return Err(e);
+        }
+    };
+    let moved = match &aside {
+        Some(aside) => std::fs::rename(file, aside),
+        None => Ok(()),
+    }
+    .and_then(|()| std::fs::rename(&temp, file));
+    moved.map_err(|e| {
         let _ = std::fs::remove_file(&temp);
         format!("E_IO: {}: {e}", file.display())
     })
@@ -259,32 +320,69 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_file_or_a_lost_key_reads_as_none_never_an_error() {
+    fn a_damaged_file_or_a_lost_key_is_damaged_not_none_and_is_never_written_over() {
+        // Read as "none", the next signature drawn was written over the file.
         let file = temp_file("damaged");
         let slot = Cell::default();
         store(&file, &slot, r#"{"version":1}"#).unwrap();
-        let mut bytes = std::fs::read(&file).unwrap();
+        let good = std::fs::read(&file).unwrap();
+        let mut bytes = good.clone();
         let last = bytes.len() - 1;
         bytes[last] ^= 1;
         std::fs::write(&file, &bytes).unwrap();
-        assert_eq!(load(&file, &slot).unwrap(), None);
+        assert!(load(&file, &slot).unwrap_err().starts_with(DAMAGED));
         std::fs::write(&file, b"ZSIG1short").unwrap();
-        assert_eq!(load(&file, &slot).unwrap(), None);
+        assert!(load(&file, &slot).unwrap_err().starts_with(DAMAGED));
         std::fs::write(&file, b"").unwrap();
-        assert_eq!(load(&file, &slot).unwrap(), None);
+        assert!(load(&file, &slot).unwrap_err().starts_with(DAMAGED));
         // The key gone (a new account, the credential store cleared).
-        store(&file, &slot, r#"{"version":1}"#).unwrap();
-        assert_eq!(load(&file, &Cell::default()).unwrap(), None);
+        std::fs::write(&file, &good).unwrap();
+        assert!(load(&file, &Cell::default())
+            .unwrap_err()
+            .starts_with(DAMAGED));
         // A key that is not a key.
         let odd = Cell::default();
         *odd.kept.lock().unwrap() = Some("not hex".into());
-        assert_eq!(load(&file, &odd).unwrap(), None);
-        // And saving over it works again, with a new key.
+        assert!(load(&file, &odd).unwrap_err().starts_with(DAMAGED));
+        // Saving works again, with a new key, and what was there is set
+        // aside whole: the old key coming back can still open it.
         store(&file, &odd, r#"{"version":2}"#).unwrap();
         assert_eq!(
             load(&file, &odd).unwrap().as_deref(),
             Some(r#"{"version":2}"#)
         );
+        let aside = crate::kept::damaged_path(&file);
+        assert_eq!(std::fs::read(&aside).unwrap(), good);
+        assert_eq!(
+            load(&aside, &slot).unwrap().as_deref(),
+            Some(r#"{"version":1}"#)
+        );
+    }
+
+    #[test]
+    fn the_copy_from_before_the_last_save_answers_when_the_file_is_damaged_or_gone() {
+        let file = temp_file("previous");
+        let slot = Cell::default();
+        store(&file, &slot, r#"{"version":1}"#).unwrap();
+        store(&file, &slot, r#"{"version":2}"#).unwrap();
+        assert_eq!(
+            load(&file, &slot).unwrap().as_deref(),
+            Some(r#"{"version":2}"#)
+        );
+        std::fs::write(&file, b"ZSIG1 cut short").unwrap();
+        assert_eq!(
+            load(&file, &slot).unwrap().as_deref(),
+            Some(r#"{"version":1}"#)
+        );
+        // A crash between the two renames of a save: no file, only the copy.
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(
+            load(&file, &slot).unwrap().as_deref(),
+            Some(r#"{"version":1}"#)
+        );
+        // No half-written file is left by a save.
+        store(&file, &slot, r#"{"version":3}"#).unwrap();
+        assert!(!file.with_extension("bin.writing").exists());
     }
 
     #[test]

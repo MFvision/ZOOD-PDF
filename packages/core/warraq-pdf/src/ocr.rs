@@ -19,11 +19,11 @@
 //! over the whole page, and its words are then written level.
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Object, ObjectId, Stream};
-use warraq_text::{ShapedGlyph, Shaper};
+use warraq_text::{begins_on_the_left, Direction, ShapedGlyph, Shaper};
 
 use crate::fonts::{embed_subset_font, FontSubset};
-use crate::ops::{add_font_resource, mark_page_objects, reset_state_ops};
-use crate::show::{show_line, ShownLine};
+use crate::ops::{mark_page_objects, reset_state_ops};
+use crate::show::{as_seen, show_line, ShownLine};
 use crate::{Error, PdfDocument, Result};
 
 /// A word the recogniser read, and where: its box in points from the page's
@@ -42,15 +42,16 @@ pub struct OcrPage {
     /// How far the scan is turned, in degrees counter-clockwise as shown.
     /// Its words were read off it straightened, and their boxes are in that
     /// straightened page; the layer is turned back by this about the page's
-    /// centre, so it lies over the crooked words.
+    /// centre, so it lies over the crooked words. Near ±90 or 180 for a page
+    /// scanned on its side or upside down; the page itself is never turned.
     pub angle: f32,
     /// Take out a layer Warraq wrote on the page before and write this one
     /// in its place (a corrected reading), instead of leaving the page alone.
     pub replace: bool,
-    /// The scan cleaned up, PNG or JPEG: the whole page as shown, turned
-    /// level by `angle`. It takes the place of the page's own picture when
+    /// The scan cleaned up, PNG or JPEG: the whole page as shown, its slant
+    /// (what `angle` is off a quarter turn) taken out. It takes the place of the page's own picture when
     /// the page is one picture over the whole page, and the words are then
-    /// written level; otherwise the page keeps its picture.
+    /// written level with it; otherwise the page keeps its picture.
     pub image: Option<Vec<u8>>,
 }
 
@@ -83,6 +84,210 @@ const SCAN_COVERS: f32 = 0.85;
 const SIZE_OF_BOX: f32 = 0.9;
 /// Where the baseline sits, as a share of the box height up from its bottom.
 const BASELINE_UP: f32 = 0.22;
+/// No gap between two words on a line is written as a space wider than this,
+/// in line heights: a wider one is a column's, and stays empty.
+const WIDEST_SPACE: f32 = 1.0;
+
+/// The space between two words on a line, in points.
+struct Space {
+    wide: f32,
+    /// How far along the line it is drawn from the word's edge: a space
+    /// wider than the gap sits over the middle of it.
+    shift: f32,
+    /// It lies to the word's left: the next word is there.
+    left: bool,
+}
+
+/// The space between `word` and the `next`. `None` when they are not
+/// beside each other on one line.
+///
+/// A reader goes by the spaces in a text first. Told apart by the gap alone,
+/// words ran together ("werereceived"): the boxes are taller than the print
+/// and grown at the edges, so the gap is small beside the size it is judged by.
+fn space_after(word: [f32; 4], next: [f32; 4]) -> Option<Space> {
+    let height = (word[3] - word[1]).abs().max(1.0);
+    let (above, below) = (word[1].max(next[1]), word[3].min(next[3]));
+    if below - above < 0.5 * height.min((next[3] - next[1]).abs()) {
+        return None;
+    }
+    let left = next[0] + next[2] < word[0] + word[2];
+    let gap = if left {
+        word[0].min(word[2]) - next[0].max(next[2])
+    } else {
+        next[0].min(next[2]) - word[0].max(word[2])
+    };
+    if gap > WIDEST_SPACE * height || gap < -height {
+        return None;
+    }
+    // Boxes that touch or cross still hold two words.
+    let wide = gap.max(0.1 * height);
+    let over = (wide - gap) / 2.0;
+    Some(Space {
+        wide,
+        shift: if left { over } else { -over },
+        left,
+    })
+}
+
+/// `text` without the direction marks a recogniser puts around numbers: the
+/// layer's own order says as much, and a font draws them with its space, which
+/// then read as nothing everywhere.
+fn spoken(text: &str) -> String {
+    let mark = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    text.replace(mark, "").trim().to_string()
+}
+
+/// How many words before and after one are looked at for its line's direction.
+const NEAR: usize = 24;
+
+/// Whether word `k` is on a line with Arabic letters on it.
+fn in_arabic_line(words: &[OcrWord], k: usize) -> bool {
+    let [_, top, _, bottom] = words[k].bbox;
+    words[k.saturating_sub(NEAR)..words.len().min(k + NEAR + 1)]
+        .iter()
+        .any(|w| {
+            let shared = bottom.min(w.bbox[3]) - top.max(w.bbox[1]);
+            shared > 0.5 * (bottom - top) && w.text.chars().any(is_arabic_letter)
+        })
+}
+
+/// The signs that open and close, each with its other half.
+const PAIRS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('{', '}'), ('«', '»')];
+
+fn is_arabic_letter(c: char) -> bool {
+    c.is_alphabetic() && matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}')
+}
+
+/// Whether word `k`, which has no letters to say so itself, stands among words
+/// that run from the right: those nearest to it on its line, or where they
+/// differ most of the line's. A line without letters says nothing.
+fn among_arabic(words: &[OcrWord], k: usize) -> Option<bool> {
+    let [_, top, _, bottom] = words[k].bbox;
+    let level = |w: &&OcrWord| bottom.min(w.bbox[3]) - top.max(w.bbox[1]) > 0.5 * (bottom - top);
+    let (from, to) = (k.saturating_sub(NEAR), words.len().min(k + NEAR + 1));
+    let before = || words[from..k].iter().rev().filter(level).filter_map(script);
+    let after = || words[k + 1..to].iter().filter(level).filter_map(script);
+    match (before().next(), after().next()) {
+        (Some(one), Some(other)) if one != other => {
+            let (arabic, others): (Vec<bool>, Vec<bool>) =
+                before().chain(after()).partition(|arabic| *arabic);
+            Some(arabic.len() >= others.len())
+        }
+        (one, other) => one.or(other),
+    }
+}
+
+/// Whether a word is Arabic or of another script; nothing where it has no
+/// letters.
+fn script(word: &OcrWord) -> Option<bool> {
+    let arabic = word.text.chars().any(is_arabic_letter);
+    (arabic || word.text.chars().any(char::is_alphabetic)).then_some(arabic)
+}
+
+/// Whether most words of a page are Arabic: its lines of numbers alone, such as
+/// "(011)4561234", are then read from the right as well.
+fn mostly_arabic(words: &[OcrWord]) -> bool {
+    let (arabic, others): (Vec<bool>, Vec<bool>) =
+        words.iter().filter_map(script).partition(|arabic| *arabic);
+    arabic.len() > others.len()
+}
+
+/// Word `k`, its brackets put right where it was recognised with all of them
+/// turned: `)....(` for a blank to fill in, `)1,100(`, `)1(،)2(`. Not where the
+/// words beside it have their other halves, as in tick boxes that stand close
+/// to their words: "( )نعم( )لا".
+fn upright(words: &[OcrWord], k: usize) -> String {
+    let word = spoken(&words[k].text);
+    let half = |c: char| PAIRS.iter().find(|pair| pair.0 == c || pair.1 == c);
+    let (Some(first), Some(last)) = (word.chars().next(), word.chars().next_back()) else {
+        return word;
+    };
+    let closes = |c: char| half(c).is_some_and(|pair| pair.1 == c);
+    let opens = |c: char| half(c).is_some_and(|pair| pair.0 == c);
+    if !closes(first) || !opens(last) {
+        return word;
+    }
+    let beside = |n: Option<usize>| n.and_then(|n| words.get(n)).map(|w| spoken(&w.text));
+    let before = beside(k.checked_sub(1)).and_then(|w| w.chars().next_back());
+    let after = beside(Some(k + 1)).and_then(|w| w.chars().next());
+    if before.is_some_and(opens) || after.is_some_and(closes) {
+        return word;
+    }
+    // German has its quotation marks »so«.
+    let latin = |c: char| c.is_alphabetic() && !is_arabic_letter(c);
+    if word.contains(latin) && word.contains(['«', '»']) {
+        return word;
+    }
+    let turned = |c: char| match half(c) {
+        Some(pair) if pair.0 == c => pair.1,
+        Some(pair) => pair.0,
+        None => c,
+    };
+    let other: String = word.chars().map(turned).collect();
+    if in_pairs(&other) {
+        other
+    } else {
+        word
+    }
+}
+
+/// Whether the brackets of `word` all stand in pairs, one in another or one
+/// after another, and each pair holds something.
+fn in_pairs(word: &str) -> bool {
+    let mut open: Vec<(usize, char)> = vec![];
+    for (at, c) in word.chars().enumerate() {
+        if let Some(pair) = PAIRS.iter().find(|pair| pair.0 == c) {
+            open.push((at, pair.1));
+        } else if PAIRS.iter().any(|pair| pair.1 == c) {
+            match open.pop() {
+                Some((from, other)) if other == c && at > from + 1 => {}
+                _ => return false,
+            }
+        }
+    }
+    open.is_empty()
+}
+
+/// `word` laid out as it stands on the page.
+///
+/// One of signs or figures alone with a bracket in it, `(....)`, `(1)`, or the
+/// half of a tick box, is laid out from the right `among` Arabic words: by
+/// itself it would be one from the left, each of its brackets named as the
+/// other half. Read in its line they came out turned (L144).
+///
+/// An Arabic-Indic number `in_line` with Arabic words stands in a
+/// right-to-left line, whatever is just beside it: a sign written before it is on its right («+٩٦٦», «٢٥٪»). Numbers
+/// joined by hyphens («٥-٧») come out last group first, as UAX #9 puts them
+/// and they are read back. But not one that is read back from the left
+/// (`begins_on_the_left`: «٠٥٠-١٢٣٤٥٦٧»): each group of it is laid out alone
+/// and set after the one before.
+fn shape_word(shaper: &Shaper, word: &str, in_line: bool, among: bool) -> Vec<ShapedGlyph> {
+    let bracket = |c: char| PAIRS.iter().any(|pair| pair.0 == c || pair.1 == c);
+    if among && word.contains(bracket) && !word.contains(char::is_alphabetic) {
+        return shaper.shape_line_in(word, Some(Direction::Rtl));
+    }
+    let digit = |c: char| ('\u{0660}'..='\u{0669}').contains(&c);
+    if !word.contains(digit) || word.contains(char::is_alphabetic) {
+        return shaper.shape_line(word);
+    }
+    if !begins_on_the_left(word) {
+        return shaper.shape_line_in(word, in_line.then_some(Direction::Rtl));
+    }
+    let mut out = Vec::new();
+    let mut at = 0;
+    for part in word.split_inclusive('-') {
+        let digits = part.trim_end_matches('-');
+        for piece in [digits, &part[digits.len()..]] {
+            let start = at;
+            at += piece.len();
+            out.extend(shaper.shape_line(piece).into_iter().map(|g| ShapedGlyph {
+                offset: g.offset + start,
+                ..g
+            }));
+        }
+    }
+    out
+}
 
 impl PdfDocument {
     /// Whether page `index` already carries a text layer from Warraq.
@@ -124,8 +329,9 @@ impl PdfDocument {
             if let Some(image) = page.image.take() {
                 if self.replace_scan(page.index, &image)? {
                     report.images += 1;
-                    // The picture now is the straightened page.
-                    page.angle = 0.0;
+                    // The picture now is level; a page on its side or
+                    // upside down still lies that way.
+                    page.angle = (page.angle / 90.0).round() * 90.0;
                 } else {
                     report.images_kept += 1;
                 }
@@ -139,13 +345,30 @@ impl PdfDocument {
         let shaped: Vec<Vec<Vec<ShapedGlyph>>> = todo
             .iter()
             .map(|page| {
+                let arabic = mostly_arabic(&page.words);
                 page.words
                     .iter()
-                    .map(|w| shaper.shape_line(w.text.trim()))
+                    .enumerate()
+                    .map(|(k, _)| {
+                        let glyphs = shape_word(
+                            &shaper,
+                            &upright(&page.words, k),
+                            in_arabic_line(&page.words, k),
+                            among_arabic(&page.words, k).unwrap_or(arabic),
+                        );
+                        as_seen(&shaper, glyphs)
+                    })
                     .collect()
             })
             .collect();
-        let all: Vec<ShapedGlyph> = shaped.iter().flatten().flatten().cloned().collect();
+        let space = shaper.shape_line(" ");
+        let all: Vec<ShapedGlyph> = shaped
+            .iter()
+            .flatten()
+            .flatten()
+            .chain(&space)
+            .cloned()
+            .collect();
         let subset = FontSubset::build(font, &shaper, &all)?;
         let font_id = embed_subset_font(&mut self.doc, &shaper, &subset, "WarraqOcr");
 
@@ -153,7 +376,7 @@ impl PdfDocument {
             let page_id = self.page_id(page.index)?;
             self.keep_words(page_id, page, modified)?;
             let frame = self.display_frame(page.index)?;
-            let name = add_font_resource(self, page_id, font_id)?;
+            let name = self.add_font(page_id, font_id)?;
             let mut ops = reset_state_ops(self, page_id);
             ops.push(Operation::new("q", vec![]));
             if page.angle != 0.0 {
@@ -169,7 +392,7 @@ impl PdfDocument {
             ops.push(Operation::new("BMC", vec![Object::Name(MARK.to_vec())]));
             ops.push(Operation::new("BT", vec![]));
             ops.push(Operation::new("Tr", vec![3.into()]));
-            for (word, glyphs) in page.words.iter().zip(words) {
+            for (k, (word, glyphs)) in page.words.iter().zip(words).enumerate() {
                 if glyphs.is_empty() {
                     continue;
                 }
@@ -183,6 +406,24 @@ impl PdfDocument {
                     1.0
                 };
                 let baseline = bottom.max(top) - height * BASELINE_UP;
+                let mut glyphs = glyphs.clone();
+                let mut from = x0.min(x1);
+                let next = page.words.get(k + 1).filter(|n| !n.text.trim().is_empty());
+                let after = next.and_then(|n| space_after(word.bbox, n.bbox));
+                if let (Some(gap), [space]) = (after, space.as_slice()) {
+                    let em = size * stretch.max(0.01) / 1000.0;
+                    let space = ShapedGlyph {
+                        x_advance: gap.wide / em,
+                        x_offset: gap.shift / em,
+                        ..space.clone()
+                    };
+                    if gap.left {
+                        glyphs.insert(0, space);
+                        from -= gap.wide;
+                    } else {
+                        glyphs.push(space);
+                    }
+                }
                 ops.push(Operation::new(
                     "Tf",
                     vec![Object::Name(name.clone()), Object::Real(size)],
@@ -194,8 +435,8 @@ impl PdfDocument {
                     &subset,
                     &shaper,
                     &ShownLine {
-                        glyphs,
-                        matrix: frame.text_matrix(x0.min(x1), baseline, stretch),
+                        glyphs: &glyphs,
+                        matrix: frame.text_matrix(from, baseline, stretch),
                         size,
                         space_stretch: 0.0,
                         groups: &[],
@@ -438,7 +679,7 @@ impl PdfDocument {
                 page.angle = parts
                     .next()
                     .and_then(|a| a.parse::<f32>().ok())
-                    .filter(|a| a.is_finite() && a.abs() <= 45.0)
+                    .filter(|a| a.is_finite() && a.abs() <= 180.0)
                     .unwrap_or(0.0);
                 continue;
             }
@@ -607,6 +848,46 @@ mod tests {
         assert_eq!(back.list_images(0).unwrap().len(), 1);
         let again = PdfDocument::open(back.save_incremental().unwrap(), None).unwrap();
         assert_eq!(again.ocr_layer_words(0).unwrap().unwrap().words, corrected);
+    }
+
+    #[test]
+    fn a_page_on_its_side_or_upside_down_keeps_its_angle_and_its_direction() {
+        for (angle, kept_with_picture) in [
+            (180.0f32, 180.0f32),
+            (90.0, 90.0),
+            (-90.0, -90.0),
+            (91.3, 90.0),
+            (178.6, 180.0),
+            (1.5, 0.0),
+        ] {
+            let turned = |image| OcrPage {
+                angle,
+                ..page(words(), false, image)
+            };
+            let mut doc = PdfDocument::open(corpus("scan-arial-200dpi-bilevel.pdf"), None).unwrap();
+            let before = doc.page_size(0).unwrap();
+            doc.add_text_layer(&[turned(None)], AMIRI).unwrap();
+            assert_eq!(doc.page_size(0).unwrap(), before, "the page is not turned");
+            let back = doc.ocr_layer_words(0).unwrap().unwrap();
+            assert!(
+                (back.angle - angle).abs() < 1e-3,
+                "{angle} came back as {}",
+                back.angle
+            );
+
+            // The cleaned-up picture is level but lies as the scan did.
+            let mut doc = PdfDocument::open(corpus("scan-arial-200dpi-bilevel.pdf"), None).unwrap();
+            let report = doc
+                .add_text_layer(&[turned(Some(black_and_white(40, 60)))], AMIRI)
+                .unwrap();
+            assert_eq!(report.images, 1);
+            let back = doc.ocr_layer_words(0).unwrap().unwrap();
+            assert!(
+                (back.angle - kept_with_picture).abs() < 1e-3,
+                "{angle} came back as {}",
+                back.angle
+            );
+        }
     }
 
     #[test]

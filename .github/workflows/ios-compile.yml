@@ -13,9 +13,21 @@ on:
       - '.github/workflows/ios-compile.yml'
       - 'scripts/ios/**'
   workflow_dispatch:
+    inputs:
+      before:
+        description: 'A commit from before a fix: the tests named below are also run there, where they must fail'
+        default: ''
+      before_tests:
+        description: 'Those tests, such as PDFEditorTests/PicturesTests (several: with spaces)'
+        default: ''
+      only:
+        description: 'After a run where a few tests failed: run these alone, such as PDFEditorTests/PicturesTests'
+        default: ''
 
 concurrency:
-  group: ios-compile-${{ github.ref }}
+  # A run asked for by hand stands on its own: it does not end the one before
+  # it, which may have waited an hour for a Mac.
+  group: ios-compile-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -30,7 +42,7 @@ jobs:
   compile:
     name: iOS app compiles
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Newest Xcode on the runner
@@ -64,6 +76,7 @@ jobs:
           brew install xcodegen
           cd apps/ios && xcodegen generate --quiet
       - name: Build the app and its tests
+        id: build
         run: |
           status=0
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
@@ -77,24 +90,121 @@ jobs:
       # of the drawn Arabic fails on the CI simulator (2026-10-25) and is to be
       # looked at there too.
       - name: Unit tests on a simulator
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           echo "simulator $device"
           status=0
+          tests=(
+            -only-testing:PDFEditorTests/ParityTests -only-testing:PDFEditorTests/AITests
+            -only-testing:PDFEditorTests/ExportTests -only-testing:PDFEditorTests/BatchTests
+            -only-testing:PDFEditorTests/LibraryTests -only-testing:PDFEditorTests/DocumentModelTests
+            -only-testing:PDFEditorTests/RemoteAddressTests
+            -only-testing:PDFEditorTests/ArrivalsTests -only-testing:PDFEditorTests/PicturesTests
+            -only-testing:PDFEditorTests/IntentsTests/testMakePDFJoinsPDFsAndPictures
+            -only-testing:PDFEditorTests/OrganizeTests/testInsertFromAnotherPDFAndFromPictures
+            -only-testing:PDFEditorTests/AnnotateTests/testInkStrokesBecomeInkAnnotations
+            -only-testing:PDFEditorTests/AnnotateTests/testAMarkerStaysSeeThroughInTheFile
+            -only-testing:PDFEditorTests/RemoteFinderTests/testTheTagMatchesTheComputers
+            -only-testing:PDFEditorTests/RemoteFinderTests/testOnlyTheRealComputerIsOpened
+            -only-testing:PDFEditorTests/RemoteFinderTests/testPairingsFromThePageAreChecked
+          )
+          if [ -n "$ONLY" ]; then
+            echo "only $ONLY: this run does not stand for the whole list"
+            tests=()
+            for test in $ONLY; do tests+=("-only-testing:$test"); done
+          fi
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
-            -destination "id=$device" CODE_SIGNING_ALLOWED=NO \
-            -only-testing:PDFEditorTests/ParityTests -only-testing:PDFEditorTests/AITests \
-            -only-testing:PDFEditorTests/ExportTests -only-testing:PDFEditorTests/BatchTests \
-            -only-testing:PDFEditorTests/LibraryTests -only-testing:PDFEditorTests/DocumentModelTests \
-            -only-testing:PDFEditorTests/RemoteAddressTests \
-            -only-testing:PDFEditorTests/AnnotateTests/testInkStrokesBecomeInkAnnotations \
-            -only-testing:PDFEditorTests/AnnotateTests/testAMarkerStaysSeeThroughInTheFile \
-            -only-testing:PDFEditorTests/RemoteFinderTests/testTheTagMatchesTheComputers \
-            -only-testing:PDFEditorTests/RemoteFinderTests/testOnlyTheRealComputerIsOpened \
-            -only-testing:PDFEditorTests/RemoteFinderTests/testPairingsFromThePageAreChecked \
+            -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${tests[@]}" \
             test-without-building > test.log 2>&1 || status=$?
           grep -E "Test Case .*failed|error:|Executed [0-9]+ test|\*\* TEST" test.log | sort -u | head -150 || true
           exit $status
+      # Files shared to the app, in the app itself: one opens by itself with its
+      # quick options, several are at the top of Home. Then the screens that
+      # spoke English to an Arabic reader. The pictures are kept.
+      - name: Shared files and the Arabic screens, in the app
+        # Also after a failed unit test: a Mac is slow to come by, so one run says all it can.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.only == '' }}
+        run: |
+          status=0
+          for kind in iPhone iPad; do
+            device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+            echo "== $kind"
+            # Wait for the simulator to finish starting: on one still starting,
+            # the first question put to the app timed out (iPad, 2026-12-31).
+            xcrun simctl bootstatus "$device" -b > /dev/null
+            TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
+              xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+              -destination "id=$device" CODE_SIGNING_ALLOWED=NO \
+              -only-testing:PDFEditorUITests/ArrivalsUITests -only-testing:PDFEditorUITests/ArabicScreensUITests \
+              test-without-building > "ui-test-$kind.log" 2>&1 || status=$?
+            grep -E "Test Case .*(passed|failed)|error:|\*\* TEST" "ui-test-$kind.log" | sort -u | head -60 || true
+            xcrun simctl shutdown "$device" || true
+          done
+          # The app died: what it was doing, from the simulator's own report.
+          if [ "$status" != 0 ]; then
+            for report in $(ls -t ~/Library/Logs/DiagnosticReports/PDFEditor*.ips 2>/dev/null | head -2); do
+              echo "== $report"
+              python3 - "$report" <<'PY' || true
+          import json, sys
+          body = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+          print(body.get("exception"), body.get("termination"), body.get("asi"))
+          for thread in body.get("threads", []):
+              if thread.get("triggered"):
+                  for frame in thread["frames"][:40]:
+                      print(" ", frame.get("symbol"), frame.get("sourceFile", ""), frame.get("sourceLine", ""))
+          PY
+            done
+          fi
+          exit $status
+      # Every text the compiler found has its Arabic: the same check the web job
+      # runs over the source on Linux, here with the compiler's own exact keys.
+      - name: Every text has its Arabic
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ios/check-arabic.py --stringsdata "$HOME/Library/Developer/Xcode/DerivedData"
+      # A bug's test proves nothing until it has failed without the fix. Asked
+      # for by hand, in the same run, because a Mac is slow to come by.
+      - name: The new tests fail on the code before the fix
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.before != '' }}
+        env:
+          BEFORE: ${{ inputs.before }}
+          TESTS: ${{ inputs.before_tests }}
+        run: |
+          git fetch --depth=1 origin "$BEFORE"
+          git checkout --force FETCH_HEAD
+          (cd apps/ios && xcodegen generate --quiet)
+          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO build-for-testing > before-build.log 2>&1 || { grep 'error:' before-build.log | sort -u | head -40; exit 1; }
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          only=()
+          for test in $TESTS; do only+=("-only-testing:$test"); done
+          status=0
+          xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
+            -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${only[@]}" \
+            test-without-building > before-test.log 2>&1 || status=$?
+          grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test" before-test.log | sort -u | head -80 || true
+          if [ "$status" = 0 ]; then echo "every one of them passes without the fix: they prove nothing"; exit 1; fi
+          grep -q "Test Case .*failed" before-test.log
+      # Small copies in the log itself: a cloud session can read a log but not
+      # the artifact store. `base64 -d | tar xz` on the lines between the marks.
+      - name: The pictures, small
+        if: always()
+        run: |
+          [ -d shots ] || exit 0
+          mkdir -p small
+          for kind in iPhone iPad; do
+            for file in shots/$kind/*.png; do
+              [ -f "$file" ] || continue
+              sips -Z 640 -s format jpeg -s formatOptions 50 "$file" --out "small/$kind-$(basename "$file" .png).jpg" > /dev/null
+            done
+          done
+          echo "::group::pictures"
+          echo "PICTURES-BEGIN"
+          tar cz -C small . | base64 -b 4000
+          echo "PICTURES-END"
+          echo "::endgroup::"
       - name: Keep the log
         if: always()
         uses: actions/upload-artifact@v4
@@ -106,4 +216,7 @@ jobs:
           path: |
             build.log
             test.log
+            ui-test-iPhone.log
+            ui-test-iPad.log
+            shots
           if-no-files-found: ignore

@@ -15,7 +15,9 @@ import { appVersion, canUpdate } from '../updates/updates';
 import type { TKey } from '../i18n/messages';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { formatShortcut, isApplePlatform } from './menuModel';
+import { useSettings } from '../state/settings';
 import { documentStem } from '../state/saveFile';
+import { readPageNumber } from './pageNumber';
 
 function GoToPageForm({ total, initialPage, onGo, onCancel }: { total: number; initialPage: number; onGo: (page: number) => void; onCancel: () => void }) {
   const t = useT();
@@ -27,18 +29,45 @@ function GoToPageForm({ total, initialPage, onGo, onCancel }: { total: number; i
     inputRef.current?.select();
   }, []);
 
+  // A number the file has no page for used to do nothing at all, or show the
+  // browser's own bubble in the browser's language; Arabic-Indic digits could
+  // not be typed (a number field refuses them).
+  const [refused, setRefused] = useState(false);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const page = Number(value);
-    if (Number.isInteger(page) && page >= 1 && page <= total) onGo(page);
+    const page = readPageNumber(value, total);
+    if (typeof page === 'number') onGo(page);
+    else {
+      setRefused(true);
+      inputRef.current?.select();
+    }
   };
 
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} noValidate>
       <label className="field">
         <span>{t('goto.label', { total })}</span>
-        <input ref={inputRef} className="text-input" type="number" inputMode="numeric" min={1} max={total} value={value} onChange={(event) => setValue(event.target.value)} />
+        <input
+          ref={inputRef}
+          className="text-input"
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-invalid={refused || undefined}
+          aria-describedby={refused ? 'goto-hint' : undefined}
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value);
+            setRefused(false);
+          }}
+        />
       </label>
+      {refused && (
+        <p id="goto-hint" className="field-error" role="alert">
+          {t('goto.outOfRange', { total })}
+        </p>
+      )}
       <div className="dialog-actions">
         <button type="button" className="icon-btn icon-btn-labeled" onClick={onCancel}>
           {t('goto.cancel')}
@@ -91,7 +120,7 @@ function PasswordForm({ wrong, onOpen, onCancel }: { wrong: boolean; onOpen: (pa
   };
 
   return (
-    <form onSubmit={submit}>
+    <form noValidate onSubmit={submit}>
       {wrong && (
         <p className="field-error" role="alert">
           {t('password.wrong')}
@@ -166,27 +195,33 @@ export function PasswordDialog() {
 }
 
 /** `only`: a row for a Mac only, or for every other computer only. */
-const SHORTCUT_ROWS: ReadonlyArray<{ keys: string; labelKey: TKey; only?: 'apple' | 'other' }> = [
-  { keys: 'Mod+O', labelKey: 'shortcuts.open' },
-  { keys: 'Mod+S', labelKey: 'shortcuts.save' },
-  { keys: 'Mod+W', labelKey: 'shortcuts.close', only: 'other' },
-  { keys: 'Mod+F', labelKey: 'shortcuts.find' },
+/** `command`: the menu command these are the keys of, when the person can give it others in Settings. */
+const SHORTCUT_ROWS: ReadonlyArray<{ keys: string; labelKey: TKey; only?: 'apple' | 'other'; command?: string }> = [
+  { keys: 'Mod+O', labelKey: 'shortcuts.open', command: 'open' },
+  { keys: 'Mod+S', labelKey: 'shortcuts.save', command: 'save' },
+  { keys: 'Mod+W', labelKey: 'shortcuts.close', command: 'close', only: 'other' },
+  { keys: 'Mod+F', labelKey: 'shortcuts.find', command: 'find' },
   { keys: 'F3', labelKey: 'shortcuts.findNext', only: 'other' },
   { keys: 'Shift+F3', labelKey: 'shortcuts.findPrevious', only: 'other' },
   { keys: 'Mod+G', labelKey: 'shortcuts.findNext', only: 'apple' },
   { keys: 'Mod+Shift+G', labelKey: 'shortcuts.findPrevious', only: 'apple' },
-  { keys: 'Mod+Z', labelKey: 'shortcuts.undo' },
-  { keys: 'Mod+Shift+Z', labelKey: 'shortcuts.redo' },
-  { keys: 'Mod+=', labelKey: 'shortcuts.zoomIn' },
-  { keys: 'Mod+-', labelKey: 'shortcuts.zoomOut' },
-  { keys: 'Mod+0', labelKey: 'shortcuts.fitPage' },
-  { keys: 'Mod+1', labelKey: 'shortcuts.fitWidth' },
-  { keys: 'Mod+P', labelKey: 'shortcuts.print' },
+  { keys: 'Mod+A', labelKey: 'shortcuts.selectAll' },
+  { keys: 'Mod+Z', labelKey: 'shortcuts.undo', command: 'undo' },
+  { keys: 'Mod+Shift+Z', labelKey: 'shortcuts.redo', command: 'redo' },
+  { keys: 'Mod+Y', labelKey: 'shortcuts.redo', only: 'other' },
+  { keys: 'Mod+=', labelKey: 'shortcuts.zoomIn', command: 'zoom-in' },
+  { keys: 'Mod+-', labelKey: 'shortcuts.zoomOut', command: 'zoom-out' },
+  { keys: 'Mod+0', labelKey: 'shortcuts.fitPage', command: 'fit-page' },
+  { keys: 'Mod+1', labelKey: 'shortcuts.fitWidth', command: 'fit-width' },
+  { keys: 'Mod+P', labelKey: 'shortcuts.print', command: 'print' },
   { keys: 'Ctrl+G', labelKey: 'shortcuts.goToPage', only: 'other' },
-  { keys: 'Mod+Shift+N', labelKey: 'shortcuts.goToPage' },
+  { keys: 'Mod+Shift+N', labelKey: 'shortcuts.goToPage', command: 'goto' },
+  { keys: 'Alt+Left', labelKey: 'shortcuts.back' },
+  { keys: 'Alt+Right', labelKey: 'shortcuts.forward' },
   { keys: 'F10', labelKey: 'shortcuts.menuBar', only: 'other' },
-  { keys: 'F4', labelKey: 'shortcuts.leftPane' },
-  { keys: 'Shift+F4', labelKey: 'shortcuts.rightPane' },
+  { keys: 'F4', labelKey: 'shortcuts.leftPane', command: 'left-pane' },
+  { keys: 'Shift+F4', labelKey: 'shortcuts.rightPane', command: 'right-pane' },
+  { keys: 'Delete', labelKey: 'shortcuts.deleteMark' },
   { keys: 'Esc', labelKey: 'shortcuts.escape' },
 ];
 
@@ -196,8 +231,11 @@ export function ShortcutsDialog() {
   const { canPrint } = useServices();
   const t = useT();
   const apple = isApplePlatform();
-  const rows = SHORTCUT_ROWS.filter(
-    (row) => (row.labelKey !== 'shortcuts.print' || canPrint) && (row.only === undefined || (row.only === 'apple') === apple),
+  // The keys the person chose, and no line for a command left without any: the
+  // sheet taught the old keys, which did nothing any more (2026-12-31).
+  const { shortcuts: chosen } = useSettings();
+  const rows = SHORTCUT_ROWS.map((row) => (row.command !== undefined && row.command in chosen ? { ...row, keys: chosen[row.command] ?? '' } : row)).filter(
+    (row) => row.keys !== '' && (row.labelKey !== 'shortcuts.print' || canPrint) && (row.only === undefined || (row.only === 'apple') === apple),
   );
   return (
     <Dialog open={dialog === 'shortcuts'} title={t('shortcuts.title')} onClose={() => dispatch({ type: 'DIALOG', dialog: null })}>
@@ -210,7 +248,7 @@ export function ShortcutsDialog() {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.keys}>
+            <tr key={`${row.labelKey} ${row.keys}`}>
               <td>
                 <kbd dir="ltr">{row.keys === 'Esc' ? 'Esc' : formatShortcut(row.keys)}</kbd>
               </td>

@@ -9,6 +9,7 @@ import {
   hasScripts,
   moved,
   optionLabel,
+  optionValue,
   ownChangeUndone,
   proposalsOf,
   recalcInput,
@@ -160,6 +161,11 @@ describe('the form runtime', () => {
     const form: FormModel = { ...model, fields: [...model.fields, dept, city] };
     expect(optionLabel(dept, 'FIN')).toBe('Finance');
     expect(optionLabel(dept, 'typed in')).toBe('typed in');
+    // Typed into its box, an option's words are that option; any others are themselves.
+    expect(optionValue(dept, 'Finance')).toBe('FIN');
+    expect(optionValue(dept, 'FIN')).toBe('FIN');
+    expect(optionValue(dept, 'typed in')).toBe('typed in');
+    expect(optionValue(field('free', { type: 'choice' }), 'typed in')).toBe('typed in');
     // The core hears which option was chosen, for the list's own keystroke script.
     const input = recalcInput(form, { dept: 'FIN', city: 'Riyadh' });
     expect(input[2]).toMatchObject({ name: 'dept', value: 'FIN', chosen: 'Finance' });

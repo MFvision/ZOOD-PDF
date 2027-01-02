@@ -5,7 +5,6 @@ import { IconButton } from '../components/IconButton';
 import { useT } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
-import type { OcrOutcome } from '../state/AppContext';
 import { drawRgba } from '../viewer/useRenderedCanvas';
 import type { RenderedPageData } from '../core/types';
 import { CLEANUP_STEPS, anyCleanup, cleanUp } from './cleanup';
@@ -13,7 +12,9 @@ import type { CleanupStep } from './cleanup';
 import { OCR_LANGUAGES } from './engine';
 import type { OcrLanguage } from './engine';
 import { readOcrOptions, writeOcrOptions } from './run';
-import type { OcrProgress, OcrScope, ReadOptions } from './run';
+import type { OcrScope, ReadOptions } from './run';
+import { startReading, stopReading, useReading } from './reading';
+import { pagesLabel } from '../marks/markSpec';
 import './ocr.css';
 import { OpenFirst } from '../tools/OpenFirst';
 
@@ -50,19 +51,15 @@ export function OcrPanel() {
   const [languages, setLanguages] = useState<OcrLanguage[]>(['ara', 'eng']);
   const [scope, setScope] = useState<OcrScope>('blank');
   const [options, setOptions] = useState<ReadOptions>(readOcrOptions);
-  const [progress, setProgress] = useState<OcrProgress | null>(null);
-  const [outcome, setOutcome] = useState<OcrOutcome | null>(null);
   const [preview, setPreview] = useState<{ page: number; pixels: RenderedPageData } | 'failed' | null>(null);
   const previewRef = useRef<HTMLCanvasElement>(null);
+  // Goes on while another tool is used, and is still told of on coming back.
+  const tab = services.activeTab ?? 0;
+  const reading = useReading(tab);
+  const progress = reading?.progress ?? null;
+  const outcome = reading?.outcome ?? null;
   const running = progress !== null;
-  const stopper = useRef<AbortController | null>(null);
-  // Stop pressed: the page being read is finished first, and the button says so.
-  const [stopping, setStopping] = useState(false);
-  // The file it was reading went away (closed, or another tab chosen).
-  const [gone, setGone] = useState(false);
-  // Another document on screen, or none: the reading stops there.
-  const documentId = state.document?.id ?? null;
-  useEffect(() => () => stopper.current?.abort(), [documentId]);
+  const stopping = reading?.stopping === true;
   const ready = state.view === 'viewer' && state.document !== null && state.switching === null;
   const cleaning = anyCleanup(options.cleanup);
 
@@ -81,23 +78,15 @@ export function OcrPanel() {
   };
 
   const run = async () => {
-    setOutcome(null);
-    setGone(false);
-    setStopping(false);
-    setProgress({ page: 0, of: 0 });
-    stopper.current = new AbortController();
     try {
-      setOutcome(await services.recognizeText(languages, scope, setProgress, stopper.current.signal, {
-        cleanup: options.cleanup,
-        replaceImage: options.replaceImage && cleaning,
-      }));
-    } catch (error) {
-      if (String(error instanceof Error ? error.message : error).startsWith('E_DOCUMENT_GONE')) setGone(true);
-      else dispatch({ type: 'DOCUMENT_FAILED', error: 'ocr.failed' });
-    } finally {
-      setProgress(null);
-      setStopping(false);
-      stopper.current = null;
+      await startReading(tab, (onProgress, signal) =>
+        services.recognizeText(languages, scope, onProgress, signal, {
+          cleanup: options.cleanup,
+          replaceImage: options.replaceImage && cleaning,
+        }),
+      );
+    } catch {
+      dispatch({ type: 'DOCUMENT_FAILED', error: 'ocr.failed' });
     }
   };
 
@@ -203,10 +192,7 @@ export function OcrPanel() {
             icon={<Icon of={CircleStop} />}
             showLabel
             disabled={stopping}
-            onClick={() => {
-              setStopping(true);
-              stopper.current?.abort();
-            }}
+            onClick={stopReading}
           />
         ) : (
           <IconButton
@@ -224,7 +210,7 @@ export function OcrPanel() {
           {progress.of === 0 ? t('ocr.preparing') : t('ocr.progress', { page: progress.page, of: progress.of })}
         </p>
       )}
-      {gone && (
+      {reading?.gone && (
         <p className="tool-panel-note" role="status">
           {t('ocr.gone')}
         </p>
@@ -232,7 +218,9 @@ export function OcrPanel() {
       {outcome && (
         <div role="status">
           <p className="tool-panel-note">
-            {outcome.stopped
+            {outcome.pages === 0 && (outcome.changed?.length ?? 0) > 0
+              ? null
+              : outcome.stopped
               ? outcome.pages === 0
                 ? t('ocr.stoppedNothing')
                 : t('ocr.stoppedKept', { pages: outcome.pages, words: outcome.words })
@@ -244,6 +232,9 @@ export function OcrPanel() {
                     : t('ocr.nothing')
                 : t('ocr.done', { pages: outcome.pages, words: outcome.words, confidence: Math.round(outcome.confidence) })}
           </p>
+          {(outcome.changed?.length ?? 0) > 0 && <p className="export-alert">{t('ocr.changed', { pages: pagesLabel(outcome.changed ?? []) })}</p>}
+          {(outcome.unread?.length ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.unread', { pages: pagesLabel(outcome.unread ?? []) })}</p>}
+          {(outcome.unclear?.length ?? 0) > 0 && <p className="export-alert">{t('ocr.unclear', { pages: pagesLabel(outcome.unclear ?? []) })}</p>}
           {(outcome.images ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.imagesReplaced', { count: outcome.images ?? 0 })}</p>}
           {(outcome.imagesKept ?? 0) > 0 && <p className="tool-panel-note">{t('ocr.imagesKept', { count: outcome.imagesKept ?? 0 })}</p>}
         </div>

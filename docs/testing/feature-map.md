@@ -30,14 +30,18 @@ The list comes from the product itself, not from older documents: the tool regis
 
 | | Count |
 |---|---|
-| Features listed | 203 |
-| Proven by a real click in a browser spec | 113 |
-| Clicked, but against a faked desktop host | 8 |
-| Unit tests only | 49 |
-| Nothing | 33 |
+| Features listed | 208 |
+| Proven by a real click in a browser spec | 153 |
+| Clicked, but against a faked desktop host | 12 |
+| Unit tests only | 43 |
+| Nothing | 0 |
 | Desktop-only (cannot run in a browser test) | 50 |
-| Desktop-only with no click proof of any kind | 42 |
-| Rated high risk | 26 |
+| Desktop-only with no click proof of any kind | 38 |
+| Rated high risk | 25 |
+
+Recounted 2026-12-31: the rows that said **nothing** now have a click spec. A click spec is a
+proof that the feature was tried, not that it passed: where one found a fault, the row says so,
+and whether it is fixed (the bug list of PR 153, row H20).
 
 The pattern is plain. What runs in a browser is well proven: the 20 tools, saving, Arabic text,
 the Library. What exists only in the desktop app is proven by unit tests of its parts and almost
@@ -74,17 +78,17 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Drop a PDF on the window (open / join Combine / Open instead) | window | **click spec**: combine.spec (6 drop tests) | none found | low |
 | Password-protected file: ask, wrong password, cancel | open dialog | **click spec**: tools.spec Protect, combine.spec, compare.spec | none found | low |
 | Damaged / half-downloaded / not-a-PDF file is named, app stays up | open | **click spec**: organize.spec (unreadable), stored-state.spec; driven by hand today | none found | low |
-| Large file (17 MB, 400+ pages) opens with progress | open | **nothing** | No spec opens anything bigger than a few hundred KB; driven by hand today | medium |
+| Large file (17 MB, 400+ pages) opens with progress | open | **click spec**: large-file.spec | 420 pages, 20 MB. Found and fixed 2026-12-31: opening a tool within a second of a page jump stopped the jump halfway | medium |
 | Non-PDF picked or dropped becomes a PDF (Word, Excel, PowerPoint, picture, text) | Create PDF | **click spec**: create.spec, home.spec | none found | low |
 
 ### Tabs
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8 | none found | low |
+| Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8; before they have arrived: copy-to-tab.spec | none found | low |
 | Tab groups: name, fold, move | tab bar | **click spec**: tabs.spec:45 | none found | low |
 | Tab comes back on the page it was left on | tab bar | **click spec**: tabs.spec:111 | none found | low |
-| Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **unit tests only**: session.rs 6 tests; AppContext restore untested | Desktop only; owner-reported confusion; a session that fails to save says nothing | high |
+| Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **click spec**: open-save.spec (B2, B3), against a stand-in host. A session that fails to save is said: failures-are-told.spec; session.rs and drives.rs unit tests | Desktop only; a real network drive is untested | high |
 | Open in separate windows instead of tabs *(desktop only)* | Settings > Viewing (openIn), host doc_window | **unit tests only**: doc_window.rs 1 test | none found | medium |
 
 ### Home
@@ -98,7 +102,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Starred | Home | **click spec**: home.spec:217,249 | none found | low |
 | Tags view | Home | **click spec**: home.spec:249 | none found | low |
 | Folders view: New folder, files in folders | Home | **click spec**: home.spec:134 | none found | low |
-| Search (Ctrl+K): recent names and Library text | Home | **click spec**: home.spec:64 | none found | low |
+| Search (Ctrl+K): recent names and Library text | Home | **click spec**: home.spec:64; a hit whose file was saved again by another program | none found | low |
 | AI card: suggestion chips and typed question | Home | **click spec**: home.spec:163,206 | none found | low |
 | Cloud drives section | Home | **click spec**: cloud.spec:524 | none found | low |
 
@@ -107,20 +111,21 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Page navigation: next/previous, page box, Go to page | toolbar, Edit menu | **click spec**: view.spec:29 | Arabic-Indic digits, out-of-range and empty input driven by hand today | low |
-| Zoom in/out, Fit width, Fit page, Actual size, zoom list | toolbar, View menu | **click spec**: view.spec:29, native-menu.spec:92 | Actual size and the zoom list are not clicked | low |
-| Page layout: continuous / one page / two pages / book | View menu, Settings | **nothing**: ask/coverage unit only | No spec changes the layout. One page at a time: wheel and Page Down do not turn the page (sweep D5) | medium |
-| Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec | none found | low |
+| Zoom in/out, Fit width, Fit page, Actual size, zoom list | toolbar, View menu | **click spec**: view.spec:29, native-menu.spec:92, reader-basics.spec (Fit width in middle-sized windows) | Actual size and the zoom list are not clicked | low |
+| Page layout: continuous / one page / two pages / book | View menu, Settings | **click spec**: reader-basics.spec (wheel, Page Down/Up, Space, Home/End, arrows in each layout; Arabic interface) | Sweep D5 fixed 2026-12-21. End on a file whose last page is small says the page before it | low |
+| Turn the view a quarter (the file is not changed) | the viewer's own page menu: View › Markup toolbar › Page Settings | **click spec**: reader-basics.spec "viewing: the view turned" (turn, double and triple click, the search's mark, turn back) | Not in the View menu, and no key: the viewer's own Ctrl+] and Ctrl+[ go to the next and the previous page instead. Ask ZOOD does not know it | medium |
+| Pages panel (thumbnails), right-click page menu | left pane | **click spec**: reading-pages.spec, toolbar.spec, save-integrity.spec (Delete, Replace, Insert and Extract from this menu, looked at in the saved file) | Add Page, Rotate and Split PDF from this menu are clicked by no spec; they go the way Delete and Extract go. Until 21 December the specs looked only at the page count in the toolbar, and the menu's changes never reached the page view or the saved file | medium |
 | Bookmarks pane | left pane | **click spec**: panes.spec:66,206 | none found | low |
 | Attachments pane: list, save, add, remove | left pane | **click spec**: panes.spec:114,244 | none found | low |
 | Layers pane: show, hide, keep with file | left pane | **click spec**: panes.spec:160 | none found | low |
-| Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111 | none found | low |
-| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216 | Drag and Ctrl+C works. Ctrl+A then Ctrl+C copies nothing (sweep D7) | medium |
+| Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111; words typed at once, and in a form: find-typing.spec; what is filled in on a form's line: filled_blanks.rs | none found | low |
+| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216; reader-basics.spec (drag over lines, to a line's end, from the margin, across pages; double and triple click; Shift+click; right-click Copy; Ctrl+A); shadowed-titles.spec (words with a shadow, copied, found and redacted); « » and brackets in Arabic: engine test mirrored_signs.rs; lines of both scripts: mixed-lines.spec, engine test mixed_lines.rs | Sweep D7 and D12 fixed 2026-12-21. A drag that starts in the margin draws the rubber band, not a selection. Part of a line of mixed Arabic and Latin can select letters that are not next to each other as read. A click on empty space within half a second of a double click does not let go of the word (the viewer waits for a third click) | medium |
 | Read aloud: play, pause, resume, stop, sentence highlight | toolbar | **click spec**: read-aloud.spec (3) | Uses a stub voice; real voices are desktop | low |
-| Present (full screen, keys, black-out) | toolbar, Tools menu | **click spec**: present.spec | none found | low |
+| Present (full screen, keys, black-out, AI-made slides, from the phone's messages) | toolbar, Tools menu | **click spec**: present.spec; pageQueue.test, soft_masks.rs | a real phone, a real second screen | low |
 | Appearance: System / Light / Dark | View menu, Settings | **click spec**: view.spec:118,140 | none found | low |
 | Looks (13 themes) | View menu, Settings | **click spec**: view.spec:140 (one look), unit styles/premiumThemes | Only one look is clicked | low |
-| Night reading | Settings > Viewing | **nothing** | Driven by hand today | low |
-| Reading direction (document / RTL / LTR) | Settings > Viewing | **nothing** | none found | medium |
+| Night reading | Settings > Viewing | **click spec**: settings-behaviour.spec | none found | low |
+| Reading direction (document / RTL / LTR) | Settings > Viewing | **click spec**: settings-behaviour.spec | none found | medium |
 | Language switch Arabic/English, right-to-left | menu bar select | **click spec**: embed-arabic.spec, create.spec:138, support.spec:185 | none found | low |
 | Markup toolbar on/off | toolbar, View menu | **click spec**: phone.spec:26 | none found | low |
 
@@ -131,21 +136,22 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Save (incremental: original bytes kept, changes appended) | toolbar, Ctrl+S | **click spec**: saving.spec (3), editor.spec:87 | none found | low |
 | Save on desktop: native Save panel, write beside original, atomic replace *(desktop only)* | host: save::save_file | **click spec, faked desktop host**: desktop-files.spec:177,205; save.rs 8 tests | Real disk conditions (file open in another program, read-only folder) never run on Windows | high |
 | Save a copy to this device (cloud file) | File menu | **click spec**: cloud.spec | none found | low |
-| Unsaved-changes prompt on close / tab close / quit | dialog; host quit.rs | **unit tests only**: quit.rs 3 tests, updates/unsaved.test | Web close prompt driven by hand today; desktop quit prompt never run | high |
-| Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (2), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
-| Versions… (earlier saves, restore) | File menu | **nothing** | No spec and no unit test for history/versions.ts; driven by hand today | high |
+| Unsaved-changes prompt on close / tab close / quit | dialog; host quit.rs | **click spec**: quit-unsaved.spec (6, a stand-in host: a letter, a pen stroke, a deleted page, words not applied, nothing changed); quit.rs 4 tests, updates/unsaved.test | Web close prompt driven by hand; the desktop one by hand on Linux only (2026-12-31), never on Windows or a Mac | high |
+| Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (3), open-save.spec (A12 to A14), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
+| Versions… (earlier saves, restore; gone once a redacted file is saved) | File menu | **click spec**: versions.spec, open-save.spec (A15, A16), redact-copies.spec | English and Arabic | high |
 | Output place and name pattern for tool results *(desktop only)* | Settings > General; quick/output.ts | **unit tests only**: quick/output.test | none found | medium |
 
 ### Edit
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8) | none found | low |
-| Add text where you click | Edit tool | **click spec**: editor.spec:66 | none found | low |
+| Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8); edit-looks.spec (bold, red and larger words stay so when another word is corrected); edit-unseen.spec (words of Google Docs and titles with running colours are seen in the saved file); edit-lists.spec (an item stays beside its number and goes on under its words, English and Arabic); edit-room.spec (an item written longer stays off the next one, and it is said when no size fits); mixed-lines.spec and engine test mixed_lines.rs (lines of both scripts, contracts and forms in two languages) | Letter spacing of a corrected text is lost | low |
+| Add text where you click | Edit tool | **click spec**: editor.spec:66; added-text.spec (typed on the page, wraps at its edge, stays chosen) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
+| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, dots and marks kept at the foot of the page, 200%, touch); edit-underline.spec (the line under words goes with them); set down on another line: text_blocks.rs; what is filled in on a form's line of signs: edit-underline.spec, filled_blanks.rs | A link goes with its words: edit-looks.spec, engine `edit_web_page.rs`. Not tried in the installed app on Windows | medium |
 | Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
 | Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
 | Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
-| Undo / Redo (menu, keys, in editor, in text fields) | Edit menu | **click spec**: view.spec:67,85; native-menu.spec:132-180 | Redo of a wrapped paragraph draws its last line twice (sweep D6) | medium |
+| Undo / Redo (menu, keys, in editor, in text fields) | Edit menu | **click spec**: undo.spec (24: one history through every tool and tab); text-in-history.spec (text added, moved and deleted, in Edit and on the page); view.spec:67,85; native-menu.spec:132-180 | Not run on Windows or a Mac | medium |
 
 ### Organize
 
@@ -162,27 +168,28 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Highlight | Comment tool | **nothing** | No spec clicks it; driven by hand today (works on text) | medium |
-| Underline | Comment tool | **nothing** | No spec; driven by hand today | medium |
-| Strike out | Comment tool | **nothing** | No spec; driven by hand today | medium |
-| Sticky note | Comment tool | **nothing** | No spec; driven by hand today | medium |
+| Highlight | Comment tool | **click spec**: comment-marks.spec | English and Arabic | medium |
+| Underline | Comment tool | **click spec**: comment-marks.spec | English and Arabic | medium |
+| Strike out | Comment tool | **click spec**: comment-marks.spec | English and Arabic | medium |
+| Sticky note | Comment tool | **click spec**: comment-marks.spec | English and Arabic | medium |
 | Text box (Arabic drawn into the saved file) | Comment tool | **click spec**: tools.spec:66 | none found | low |
 | Draw (ink) | Comment tool | **click spec**: tools.spec:47 | none found | low |
-| Rectangle | Comment tool | **nothing** | No spec; driven by hand today (saved and reopened) | low |
-| Arrow | Comment tool | **nothing** | Driven by hand today | low |
+| Rectangle | Comment tool | **click spec**: comment-marks.spec | none found | low |
+| Arrow | Comment tool | **click spec**: comment-marks.spec | none found | low |
 | Link (Insert Link dialog) | Comment tool | **click spec**: edit-pdf.spec:183 (Edit tool path) | Comment-tool entry point not clicked | low |
 
 ### Fill & sign
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Type on the page | Fill & sign | **click spec**: tools.spec:66 (same command) | none found | low |
-| Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167 | none found | low |
-| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms; fixed on another branch | high |
-| Create a signature (draw / type / upload) | Fill & sign | **nothing** | No spec. Gone after a restart (sweep D3); cannot be saved without initials (sweep D4) | high |
-| Place signature | Fill & sign | **nothing** | No spec; driven by hand today | high |
-| Stamp | Fill & sign | **nothing**: embed-latin.spec only checks its words | Never placed in a test | medium |
-| Fill a form from My details (review, then type) | AI / wallet | **click spec**: wallet.spec:55,99; ai-device.spec:64; ai-extras.spec:130 | Uses a scripted model | medium |
+| Type on the page | Fill & sign | **click spec**: typed-on-page.spec (no letter lost, moved, changed, deleted, a form filled place after place, Arabic, a turned page, touch) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
+| Fill form fields: text (Arabic kept) | Fill & sign | **click spec**: tools.spec:132,153,167; one-tool-on.spec (which tool is shown as on) | none found | low |
+| A scanned form: its places marked, filled from My details once approved, one Undo | Fill & sign | **click spec**: scan-fill.spec (11, a stamped scan and pages on their side among them), blankNames.test, blankOffers.test | Made-up scans only (`tests/fixtures/forms-scanned`), on Linux. Small labels are still misread: 105 of 125 right on 8 scans; those places stay empty. Not on the iPhone | medium |
+| Fill form fields: drop-down, list box, check box, radio | Fill & sign | **click spec**: form-fill.spec (12: chosen words shown alone, Arabic lists saved, a drop-down typed into, its number checked when left, required fields named on Save, Tab pressed twice quickly for every kind of field, a wrong date typed quickly taken back, two rows of a list clicked quickly), prepare-form.spec:209 (ratings) | Owner-reported: drop-downs in real forms. A drop-down's arrow is PDFium's small one until an option with other stored words is chosen; the box of a typed drop-down has not been tried on WebView2 or WKWebView. A list, a tick box and a radio button have no name for a screen reader in the fill view (EmbedPDF's own) | medium |
+| Create a signature (draw / type / upload) | Fill & sign | **click spec**: signature-saved.spec (drawn, typed), stamp-and-signature-kinds.spec (picture, typed in Arabic) | none found | high |
+| Place signature | Fill & sign | **click spec**: signature-saved.spec (in a small window too), stamp-and-signature-kinds.spec | none found | high |
+| Stamp | Fill & sign | **click spec**: stamp-and-signature-kinds.spec | The stamps are in English only, in the Arabic app too | medium |
+| Fill a form from My details (review, then type) | AI / wallet | **click spec**: wallet.spec (6, another person's boxes and headings among them), ai-device.spec:64; ai-extras.spec:130; whose-unknown.test (whose detail a label asks for) | Uses a scripted model | medium |
 
 ### Protect
 
@@ -195,18 +202,19 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Mark text and apply: text gone from the file | Redact | **click spec**: tools.spec:89 | none found | low |
-| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (7) | none found | low |
-| Redact an area | Redact | **nothing** | No spec draws an area | medium |
-| Clear all marks | Redact | **nothing** | none found | low |
+| Mark text and apply: text gone from the file wherever it hides, the rest of the page as it was, protected files, one mark of two, Save at once, the view stays where it was | Redact | **click spec**: redact-apply.spec (12, one of them: told of a bookmark or a title that still says the words), tools.spec:89; engine: `redaction/tests.rs`, `redaction/leak_tests.rs`, `still_said_tests.rs`, `redact_pictures.rs` | looks on real Windows and Mac screens | low |
+| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (15); engine: turned_pages.rs, redact_whole_words.rs, filled_blanks.rs | letters that stand inside each other go together | low |
+| Redact an area | Redact | **click spec**: tools.spec, redact-apply.spec | none found | low |
+| A photo, scan or plan under a mark: only the marked part is painted out  | Redact | engine: redact_pictures.rs, hostile.rs | the iPhone's own screen not tried | medium |
+| Clear all marks | Redact | **click spec**: stamp-and-signature-kinds.spec | English and Arabic | low |
 
 ### Export
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177 | Table and font fidelity owner-reported; fixed on another branch | high |
+| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177; convert-quality.spec (tables, words of another look, underlined and crossed-out words, bold that a browser made itself) | Not opened in Microsoft Word | medium |
 | Excel (tables, right-to-left) | Export | **click spec**: export-office.spec:36 | none found | medium |
-| PowerPoint | Export | **click spec**: export-office.spec:67 | Fonts owner-reported | high |
+| PowerPoint | Export | **click spec**: export-office.spec:67; convert-quality.spec (fonts, tables, words of another look, underlined and crossed-out words) | Not opened in PowerPoint | medium |
 | Text, Markdown, Web page, Page images | Export | **click spec**: export.spec:113,289 | none found | low |
 | Progress, Stop, runs on after leaving the panel | Export | **click spec**: export.spec:205,227 | none found | low |
 | Redacted / edited / protected content respected | Export | **click spec**: export.spec:252,304,321 | none found | low |
@@ -215,7 +223,8 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| From Word, Excel, PowerPoint, HTML, Markdown, text, CSV | Create PDF | **click spec**: create.spec:47,63,119 | none found | low |
+| From Word, Excel, PowerPoint, HTML, Markdown, text, CSV | Create PDF | **click spec**: create.spec ("on an Arabic Excel sheet every cell stands on the side Excel gives it", and others); `create/numberFormat.test.ts` | none found | low |
+| Charts on PowerPoint slides are drawn | Create PDF | **click spec**: create.spec ("charts on slides"); `create/chart.test.ts`, `export/roundtrip.quality.test.ts` | Charts in Word and Excel are left out, and counted | high |
 | From pictures and multi-page TIFF | Create PDF | **click spec**: create.spec:82 | none found | low |
 | From a scan, then OCR | Create PDF | **click spec**: create.spec:103 | none found | low |
 
@@ -241,18 +250,18 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Arabic scan recognised, layer saved; deskew; clean-up options | Scan & OCR | **click spec**: ocr.spec (4), library-ingest.spec | Persian/Urdu choices not clicked | low |
+| Arabic scan recognised, layer saved; deskew; clean-up options | Scan & OCR | **click spec**: ocr.spec (8: English pages, turned, stamped and faint scans too), library-ingest.spec | Persian/Urdu choices not clicked | low |
 
 ### Prepare form
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Add text field | Prepare form | **click spec**: tools.spec:116 | none found | low |
-| Add check box | Prepare form | **nothing** | none found | medium |
-| Add radio button | Prepare form | **nothing** | none found | medium |
-| Add drop-down | Prepare form | **nothing**: embed-latin.spec only checks its words | none found | medium |
-| Add list box | Prepare form | **nothing** | none found | medium |
-| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | none found | low |
+| Add text field | Prepare form | **click spec**: tools.spec:116; field-properties.spec (Escape, a new name undone); form-undo.spec (42: a field deleted, linked, moved or set otherwise, on a form someone else made, each taken back by one Undo) | Found and fixed 2026-12-31: a deleted field stayed in the saved file, Undo gave back a damaged one, two of a file's own could not be linked, a drawn field was not printed by strict readers | low |
+| Add check box | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled; ticks were missing from pictures the ZOOD engine draws | medium |
+| Add radio button | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: two buttons with one name both stayed chosen; missing from pictures like the tick; Undo of the first choice (whichever button it was) and of moving a button did nothing (form-undo.spec) | medium |
+| Add drop-down | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled | medium |
+| Add list box | Prepare form | **click spec**: form-field-kinds.spec | none found | medium |
+| Detect fields on a flat page, calculations, ranges, flatten | Prepare form | **click spec**: prepare-form.spec:82,164,209 | Prepare form itself was not tried on a scanned page again; Fill & sign offers a scan's places (N1) | medium |
 | Scripts listed and never run; XFA form converted | Prepare form | **click spec**: prepare-form.spec:43,63 | none found | low |
 
 ### Page marks
@@ -292,7 +301,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Index files, search Arabic, open at the hit, tags, rules, delete index | Library | **click spec**: library.spec (6), library-ingest.spec (2) | none found | low |
+| Index files, search Arabic, open at the hit, tags, rules, delete index | Library | **click spec**: library.spec (7), library-ingest.spec (2), browser-words.spec (its dates, in both languages), library-desktop.spec (4, a result on the desktop, with a stand-in host), library-locked.spec (3, a file given a password or met half written) | none found | low |
 | Watch real folders, scan, keep the index on disk *(desktop only)* | host: library_* | **unit tests only**: library.rs 15, places.rs 4 tests | none found | medium |
 
 ### AI
@@ -300,46 +309,51 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Chat about the document: stream, follow-up, Copy, Listen, New chat, Stop | AI tool | **click spec**: ai-chat.spec (6) | Scripted model, not a real one | medium |
-| Summarize a long document (reads every page) | AI tool | **click spec**: ai-chat.spec:187,348 | Scripted model; owner-reported AI summary trouble on a real PC | high |
+| Summarize a long document (reads every page) | AI tool | **click spec**: ai-chat.spec:187,348; chat.test.ts, modelForThisComputer.test.ts | Scripted model in CI. Real models read by hand 2026-12-31 (`docs/local-ai.md`, Summaries, measured); not on Windows | high |
 | Citations go to the page | AI tool | **click spec**: ai.spec:218,270 | none found | low |
 | Translate page, suggestions wrap | AI tool | **click spec**: ai.spec:105,250 | none found | low |
+| Talk in the chat: dictate, converse aloud, fill a form by its questions (desktop) | AI tool | **click spec**: talk-form.spec (10); answers.test, formTalk.test | The microphone, voice and hearing model are played; never run on Windows or a Mac | high |
 | General chat with no document; commands typed in chat | AI tool, Home | **click spec**: ai-general.spec (4) | none found | low |
 | On-device model: download, licence, delete (browser engine) | AI tool, Settings > AI | **click spec**: ai-device.spec:45,129 | Download is stubbed | medium |
 | On-device model on the desktop (llama.cpp): download, run, cancel, health *(desktop only)* | host: ai::*, ai_health | **unit tests only**: ai.rs 18, ai_health.rs 6 tests | Real generation never run in CI | high |
 | Other providers: Anthropic key, local server, LM Studio; wrong key; key kept or forgotten | AI tool | **click spec**: ai.spec:120,314,337,389,423,492 | none found | low |
 | Redacted text never sent | AI tool | **click spec**: ai.spec:444 | none found | low |
 | OCR correction, personal information finder, tables to Excel/CSV | AI extras | **click spec**: ai-extras.spec (4) | none found | low |
-| My details (wallet): profiles, encrypted on device | Settings > My details | **click spec**: wallet.spec (2), ai-device.spec:64 | Desktop keychain path is unit only (profile.rs 6); a failed read looks like empty details (walletState.ts:25) | high |
+| My details (wallet): profiles, encrypted on device | Settings > My details | **click spec**: wallet.spec (6), ai-device.spec:64 | Desktop keychain path is unit only (profile.rs 6); a failed read looks like empty details (walletState.ts:25) | high |
 | Memory ("remember that") | AI chat | **click spec**: wallet.spec:131 | Learning from past files does not exist as a feature | medium |
-| Keep chats, answer language, AI scope, prompt chips order | Settings > AI | **nothing**: ask/settingsBook unit for some | none found | low |
+| Keep chats, answer language, AI scope, prompt chips order | Settings > AI | **click spec**: kept-settings.spec, settings-behaviour.spec | none found | low |
 
 ### Settings
+
+Since this map was written, every setting has a click spec of its own: `settings-behaviour.spec.ts`
+(what each row there proves, and which are proven only against a faked desktop host, is in
+`docs/testing/settings-proof.md`). The "Proven by" cells below are as they stood before it.
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Settings window opens, pages, search settings | Ctrl+, | **click spec**: keyboard.spec:86, design-screenshots, support.spec:171 | Search box driven by hand today | low |
-| startWith (Home / reopen last documents) | General | **nothing** | Driven by hand today | medium |
+| startWith (Home / reopen last documents) | General | **click spec**: settings-behaviour.spec | none found | medium |
 | checkUpdates *(desktop only)* | General | **unit tests only**: updates.test | none found | low |
-| Reset all settings | General | **nothing** | Driven by hand today | medium |
+| Reset all settings | General | **click spec**: settings-behaviour.spec | none found | medium |
 | icons (colour/plain), iconSize, accent | Appearance | **unit tests only**: chosenLook.test, settingsBook.test | iconSize driven by hand today | low |
 | reduceTransparency, reduceMotion | Appearance | **unit tests only**: chosenLook.test | none found | low |
-| pageLayout default | Viewing | **nothing**: settingsBook.test words only | Driven by hand today | medium |
+| pageLayout default | Viewing | **click spec**: settings-behaviour.spec | none found | medium |
 | openZoom (fit width / fit page / actual / as last time) | Viewing | **unit tests only**: state/zoom.test | Driven by hand today | medium |
-| tabBar (always / with two or more) | Viewing | **nothing** | Driven by hand today | low |
+| tabBar (always / with two or more) | Viewing | **click spec**: settings-behaviour.spec | none found | low |
 | tabPosition (top / toolbar / side / auto) | Viewing | **click spec**: tabs.spec:45 (side); shell/tabPlace.test | toolbar and auto not clicked | low |
-| pagePanel, toolsPanel shown when a file opens | Viewing | **nothing** | Driven by hand today | low |
+| pagePanel, toolsPanel shown when a file opens | Viewing | **click spec**: settings-behaviour.spec | none found | low |
 | menuBar style (menus / all / custom) and menuBarItems | Appearance | **click spec**: menu-style.spec (2) | none found | low |
-| readingDirection, nightReading | Viewing | **nothing** | none found | low |
-| greeting, userName | Home screen | **nothing** | Driven by hand today | low |
+| readingDirection, nightReading | Viewing | **click spec**: settings-behaviour.spec | none found | low |
+| greeting, userName | Home screen | **click spec**: settings-behaviour.spec | none found | low |
 | homeSections order and hidden sections (drag board) | Home screen | **unit tests only**: settings/LayoutBoard.test | No click test of the drag board; owner-reported layout breakage (fixed on another branch) | high |
-| recentLimit, keepRecent | Home screen, History | **nothing** | keepRecent driven by hand today | medium |
+| recentLimit, keepRecent | Home screen, History | **click spec**: settings-behaviour.spec | none found | medium |
 | sidebarTools (all / grouped) | Home screen | **unit tests only**: state/sidebarTools.test | none found | low |
-| shellMenuTools (right-click menu tools) *(desktop only)* | Quick tools | **unit tests only**: shell_menu.rs 7 tests | none found | medium |
+| shellMenuTools (right-click menu tools) *(desktop only)* | Quick tools | **unit tests only**: shell_menu.rs 7, shell-ext/menu.rs 8, quick.rs 6 tests | Very many files at once: tried on Linux with the real app, not from Explorer | medium |
 | ringTools, ringShortcut, ringSize *(desktop only)* | Quick tools | **unit tests only**: quick/plan.test, ring.rs 5 tests | none found | medium |
 | Drop panel layout: dropBig, dropSmall, dropPills, dropAuto *(desktop only)* | Quick tools | **unit tests only**: state/dropRows.test | Drag board never clicked; owner-reported | high |
 | output, outputFolder, outputPattern *(desktop only)* | General | **unit tests only**: quick/output.test | none found | medium |
-| undoSteps | History | **nothing** | none found | low |
-| versions kept (0 / 5 / 20) | History | **nothing** | none found | medium |
+| undoSteps | History | **click spec**: kept-settings.spec; undo.spec E5 goes back past ten steps; editStack.test (the limit) | none found | low |
+| versions kept (0 / 5 / 20) | History | **click spec**: settings-behaviour.spec, versions.spec | none found | medium |
 | autosave, autosaveMinutes | History | **click spec**: recovery.spec (autosave on) | Turning it off, and the 5-minute choice, untested | medium |
 | Keyboard shortcuts editor | Keyboard shortcuts | **unit tests only**: shell/nativeMenu.test; view.spec uses defaults | Changing a shortcut is never clicked | medium |
 | Fonts page | Fonts | **click spec**: edit-font.spec:228,303 (the question it controls) | none found | low |
@@ -348,7 +362,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Voices (system and natural voices download) *(desktop only)* | AI / Read aloud | **unit tests only**: speech/*.test (5) | Natural voice download and delete are desktop only; delete failure silent (NaturalVoices.tsx:56) | medium |
 | Put-away rules *(desktop only)* | Quick tools | **unit tests only**: putaway.rs 4 tests | none found | medium |
 | Default PDF app (open default-apps settings) *(desktop only)* | General | **unit tests only**: system.rs 2 tests | Never run on Windows | medium |
-| Quit asks / keep running in the tray *(desktop only)* | General | **unit tests only**: quit.rs 3 tests | none found | medium |
+| Quit asks / keep running in the tray *(desktop only)* | General | quit-unsaved.spec for the question; the tray: **unit tests only**, quit.rs 4 tests | none found | medium |
 
 ### Help
 
@@ -358,15 +372,15 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Report a problem (review, relay or e-mail) | Help menu | **click spec**: support.spec:90,125 | none found | low |
 | Suggest an idea / vote | Help menu | **click spec**: support.spec:137 | none found | low |
 | Welcome tour | Help menu | **click spec**: ai-general.spec:103; tour.test | Only one chapter clicked | low |
-| What's new | Help menu | **nothing**: tour.test | none found | low |
-| Keyboard shortcuts sheet | Help menu | **nothing** | none found | low |
+| What's new | Help menu | **click spec**: help-sheets.spec | English and Arabic | low |
+| Keyboard shortcuts sheet | Help menu | **click spec**: help-sheets.spec | Found and fixed 2026-12-31: it went on teaching the old keys of a command the person gave new ones | low |
 | About | app menu | **click spec**: native-menu.spec:80 | none found | low |
 
 ### Print
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Print in a browser (file framed for the PDF viewer; by pages at 300 dpi) | File > Print | **click spec**: print.spec (2) | none found | low |
+| Print in a browser (file framed for the PDF viewer; by pages at 300 dpi) | File > Print | **click spec**: print.spec (3) | none found | low |
 | Print on the desktop (Windows: page layout + webview dialog; Mac: PDFKit) *(desktop only)* | host: print_* | **unit tests only**: print.rs 1 test; tests/print.rs 0 tests; printPages.test | The print dialog is never opened on Windows or Mac in any workflow | high |
 
 ### Cloud
@@ -386,9 +400,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Right-click menu in Explorer/Finder: 20 quick tools (Word, Excel, PowerPoint, text, images, compress, OCR, combine, rotate, split, extract, resize, numbers, watermark, sign, protect, unlock, to PDF) *(desktop only)* | host: quick::*, shell_menu | **unit tests only**: quick/plan.test, quick.rs 5, shell_menu.rs 7 | desktop-windows.yml quick-check runs Word, Compress and a broken file only, on the windows-build branch only | high |
+| Right-click menu in Explorer/Finder: 20 quick tools (Word, Excel, PowerPoint, text, images, compress, OCR, combine, rotate, split, extract, resize, numbers, watermark, sign, protect, unlock, to PDF) *(desktop only)* | host: quick::*, shell_menu | **unit tests only**: quick/plan.test, quick.rs 6, shell_menu.rs 7 | desktop-windows.yml quick-check runs Word, Compress and a broken file only, on the windows-build branch only | high |
 | Ring (shortcut, drop a file on a tool) *(desktop only)* | host: ring::* | **unit tests only**: ringGeometry.test, ring.rs 5 | desktop-windows.yml ring-check (3 gestures), windows-build branch only, continue-on-error | high |
-| Quick window: progress, result, open in editor, failed file kept on screen *(desktop only)* | quick/QuickApp | **unit tests only**: quick-check.ps1 (Windows CI) | none found | medium |
+| Quick window: pages chosen by pointing at them (extract, resize, watermark), cuts between them (split), password, progress, result, failed file kept on screen, open in editor *(desktop only)* | quick/QuickApp, quick/PagePicker | **click spec, faked desktop host**: scissors.spec (31: click, Shift-click, sweep, keyboard, touch, typed list, Arabic, 300 pages, a protected, a damaged and a missing file; the files that come out are read page by page); unit tests quick/picker.test, quick/pageWork.test; quick-check.ps1 (Windows CI) | Owner-reported (N4). The window's own frame and size and PDFium's drawing of the pages are not tried on a real PC; Open in editor and Stop are not clicked | medium |
 
 ### Drop panel
 
@@ -406,11 +420,11 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
-| Command book: 42 app commands in Arabic and English *(desktop only)* | ask/book.ts | **click spec, faked desktop host**: ask-list.mjs; ask/book.test, coverage.test | none found | medium |
+| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks, the size of a file, a chosen file nobody has read), ask-answers (the lighter model's slips), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
+| Command book: the app's commands, Flatten form and Save's own ending with them, in Arabic and English *(desktop only)* | ask/book.ts | **click spec, faked desktop host**: ask-list.mjs, ask-editor.spec; ask/book.test, coverage.test | none found | medium |
 | Settings book: 73 settings changed by asking *(desktop only)* | ask/settingsBook.ts | **unit tests only**: ask/settingsBook.test, coverage.test | none found | medium |
 | History of requests *(desktop only)* | ask | **click spec, faked desktop host**: ask-history.mjs | none found | low |
-| Model choice and download *(desktop only)* | ask | **click spec, faked desktop host**: ask-model.mjs; decide.rs 6 | none found | medium |
+| Model choice and download *(desktop only)* | ask | **click spec, faked desktop host**: ask-model.mjs, model-download.spec; decide.rs 6 | none found | medium |
 | Theme follows the app *(desktop only)* | ask | **click spec, faked desktop host**: ask-theme.mjs | none found | low |
 | Look at the screen, point, guide, click for me (other apps) *(desktop only)* | host: ask::guide, eye, hands | **unit tests only**: guide.rs 3, eye.rs 5, hands.rs 3 | desktop-windows.yml ask-check, windows-build branch only | high |
 | Voice in / voice out (transcribe, speak) *(desktop only)* | host: ask_transcribe, speech, neural | **unit tests only**: ear.rs 2, speech.rs 3, neural 20 | voice-lab.yml is a lab, not a gate | high |
@@ -422,8 +436,8 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Pair a phone (QR), keep ready, forget *(desktop only)* | host: remote::* | **unit tests only**: remote/* 66 tests; remote-phone.mjs is not in CI | desktop-windows.yml runs the ignored remote tests on Windows, windows-build branch only | high |
-| Present from the phone, trackpad, PC control *(desktop only)* | remote | **unit tests only**: remote/input.rs 4, keys.rs 4 | none found | medium |
+| Pair a phone (QR), keep ready, forget *(desktop only)* | host: remote::* | remote-desk.spec.ts (the "Allow this phone?" question, also while presenting); remote/* 80 tests; remote-phone.mjs is not in CI | desktop-windows.yml runs the ignored remote tests on Windows, windows-build branch only | high |
+| Present from the phone, trackpad, PC control *(desktop only)* | remote | present.spec.ts, remote-desk.spec.ts (one window answers the phone, sign, turn, laser, ink); remote/desk.rs, server.rs, input.rs, keys.rs; typing: remote-typing.mjs, 23 cases of the real page through a bad Wi-Fi to the real server (run by hand: `cargo test letters_typed_on_the_phone -- --ignored`) | typing into another program is not proven on a real Windows PC | medium |
 | Send files phone to PC and back, clipboard *(desktop only)* | remote | **unit tests only**: transfer.rs 5, clip.rs 4, stream.rs 6 | none found | medium |
 | Twin PC (find, pair, offer) *(desktop only)* | remote/twin | **unit tests only**: twin.test, twin.rs 5 | none found | medium |
 | Arrival card when a file lands *(desktop only)* | remote/Arrival | **unit tests only**: arrival.rs 2; arrival.mjs not in CI | none found | low |
@@ -443,7 +457,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Privacy: nothing leaves the device (every spec fails on an outside request) | all | **click spec**: helpers.ts stayLocal fixture; csp.test | none found | low |
 | Background/tray start, start at sign-in, Windows Store package *(desktop only)* | host: packaged.rs, lib.rs | **unit tests only**: packaged.rs 1; desktop-store.yml probe | none found | medium |
 
-## Appendix A: the desktop host's 217 commands (`generate_handler!` in apps/desktop/src-tauri/src/lib.rs)
+## Appendix A: the desktop host's 218 commands (`generate_handler!` in apps/desktop/src-tauri/src/lib.rs)
 
 Every one of these runs only inside the installed desktop app. "Rust tests" counts the `#[test]` functions in the module's own file. "Called from the interface" counts the commands the interface source names; "Named in a browser spec" means a spec's fake host answers that command, which proves the interface's side of the call and nothing about the Rust side.
 
@@ -452,12 +466,12 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 | lib | 8: core_version, debug_selfcheck, open_url, read_file_bytes, startup_file, startup_tool, ui_log, quick_open_in_editor | 0 | 8 of 8 | 2 (cloud-desktop.spec.ts, desktop-files.spec.ts) |
 | save | 1: save_file | 8 | 1 of 1 | 1 (desktop-files.spec.ts) |
 | doc_window | 1: open_document_window | 1 | 1 of 1 | none |
-| core_bridge | 15: core_engine, doc_open, doc_close, doc_page_count, doc_page_size, doc_render_page, doc_extract_text, doc_text_lines, doc_search, doc_metadata, doc_paragraphs, doc_replace_paragraph, doc_add_text, doc_save, core_call | 6 | 15 of 15 | none |
+| core_bridge | 15: core_engine, doc_open, doc_close, doc_page_count, doc_page_size, doc_render_page, doc_extract_text, doc_text_lines, doc_search, doc_metadata, doc_paragraphs, doc_replace_paragraph, doc_add_text, doc_save, core_call | 6 | 15 of 15 | 1 (scissors.spec.ts, through quickWindow.ts: 9 of them, over the real engine) |
 | print | 4: print_available, print_mode, print_pdf, print_webview | 1 | 4 of 4 | none |
 | signing | 3: net_exchange, pkcs11_certificates, pkcs11_sign | 9 | 3 of 3 | none |
 | cloud | 7: cloud_auth_listen, cloud_auth_wait, cloud_auth_cancel, cloud_token, cloud_has_session, cloud_forget, cloud_http | 22 | 7 of 7 | 7 (cloud-desktop.spec.ts) |
 | menu | 1: set_menu | 6 | 1 of 1 | 1 (native-menu.spec.ts) |
-| batch | 2: batch_list_folder, batch_write | 4 | 2 of 2 | none |
+| batch | 2: batch_list_folder, batch_write | 4 | 2 of 2 | 1 (scissors.spec.ts, through quickWindow.ts: batch_write) |
 | library | 11: library_scan_start, library_scan_stop, library_read_file, library_stat, library_index_path, library_index_save, library_index_load, library_index_list, library_index_delete, library_watch_start, library_watch_stop | 15 | 11 of 11 | none |
 | ai | 9: ai_model_status, ai_model_download, ai_model_cancel_download, ai_model_delete, ai_runtime, ai_memory_bytes, ai_generate, ai_count_tokens, ai_cancel | 18 | 9 of 9 | 3 (askHost.mjs, ask-list.mjs) |
 | decide | 2: ai_decide, ai_decide_warm | 6 | 2 of 2 | none |
@@ -467,8 +481,8 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 | session | 2: session_save, session_load | 6 | 2 of 2 | none |
 | places | 2: library_places_remember, library_places_forget | 4 | 2 of 2 | none |
 | updates | 4: update_check, update_install, unsaved_report, unsaved_total | 1 | 4 of 4 | none |
-| quit | 4: open_report, quit_ask_get, quit_ask_set, close_words | 3 | 4 of 4 | none |
-| quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 5 | 5 of 5 | none |
+| quit | 5: open_report, quit_ask_get, quit_ask_set, close_words, unsaved_answer | 4 | 5 of 5 | 1 (quit-unsaved.spec.ts) |
+| quick | 5: quick_job, quick_close, quick_settled, quick_note, quick_outcome | 6 | 5 of 5 | 1 (scissors.spec.ts, through quickWindow.ts: quick_job, quick_close) |
 | shell_menu | 2: shell_menu_set, shell_menu_state | 7 | 2 of 2 | none |
 | ring | 6: ring_pick, ring_phone, ring_take, ring_done, ring_configure, ring_settings | 5 | 6 of 6 | none |
 | sort | 16: sort_job, sort_look, sort_made, sort_apply, sort_undo, sort_close, sort_listen, sort_voice, zone_keep, zone_took, zone_act, zone_note, zone_made, zone_undo_made, zone_show_made, zone_print_made | 7 | 16 of 16 | none |
@@ -496,6 +510,8 @@ Every one of these runs only inside the installed desktop app. "Rust tests" coun
 Commands registered but not named anywhere in the interface source (called another way, or unused; each worth a look): none.
 
 ## Appendix B: every setting in packages/ui/src/state/settings.ts (46 keys)
+
+As it stood before `settings-behaviour.spec.ts`, which now names all 46 (`docs/testing/settings-proof.md`).
 
 Found by searching the browser specs and the unit tests for the setting's name. A name can appear in a spec for another reason, so "named in" is the most generous reading; an empty cell is certain.
 

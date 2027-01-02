@@ -1,0 +1,195 @@
+{
+  "about": "Limits for \"node scripts/bench/summarize.mjs <out-dir> --check\": 2 times the medians of docs/testing/benchmarks.md (a time is never limited under 50 ms for the engine alone or 1000 ms in the browser, where it is mostly noise), and 1.25 times each size of the web build. Written by \"summarize.mjs --write-limits\": refresh it only for a change that was meant.",
+  "native": {
+    "text-10.pdf": {
+      "openMs": 50,
+      "firstPageMs": 50,
+      "textAllMs": 50,
+      "searchMs": 50,
+      "deletePageMs": 50,
+      "saveMs": 50,
+      "rssAfterOpenMb": 12,
+      "peakRssMb": 36
+    },
+    "text-100.pdf": {
+      "openMs": 50,
+      "firstPageMs": 50,
+      "textAllMs": 529,
+      "searchMs": 50,
+      "deletePageMs": 50,
+      "saveMs": 50,
+      "rssAfterOpenMb": 14,
+      "peakRssMb": 38
+    },
+    "text-500.pdf": {
+      "openMs": 50,
+      "firstPageMs": 50,
+      "textAllMs": 2559,
+      "searchMs": 52,
+      "deletePageMs": 50,
+      "saveMs": 50,
+      "rssAfterOpenMb": 23,
+      "peakRssMb": 76
+    },
+    "text-2000.pdf": {
+      "openMs": 53,
+      "firstPageMs": 50,
+      "textAllMs": 12564,
+      "searchMs": 194,
+      "deletePageMs": 76,
+      "saveMs": 50,
+      "rssAfterOpenMb": 56,
+      "peakRssMb": 221
+    },
+    "scan-100.pdf": {
+      "openMs": 328,
+      "firstPageMs": 90,
+      "textAllMs": 50,
+      "searchMs": 50,
+      "deletePageMs": 130,
+      "saveMs": 101,
+      "rssAfterOpenMb": 490,
+      "peakRssMb": 673
+    }
+  },
+  "wasm": {
+    "text-10.pdf": {
+      "openMs": 50,
+      "firstPageMs": 263,
+      "textAllMs": 466,
+      "searchMs": 50,
+      "deletePageMs": 50,
+      "saveMs": 50,
+      "wasmMemoryAfterOpenMb": 7,
+      "wasmMemoryMb": 27,
+      "peakRssMb": 234
+    },
+    "text-100.pdf": {
+      "openMs": 50,
+      "firstPageMs": 219,
+      "textAllMs": 1578,
+      "searchMs": 50,
+      "deletePageMs": 50,
+      "saveMs": 50,
+      "wasmMemoryAfterOpenMb": 9,
+      "wasmMemoryMb": 29,
+      "peakRssMb": 244
+    },
+    "text-500.pdf": {
+      "openMs": 110,
+      "firstPageMs": 339,
+      "textAllMs": 5509,
+      "searchMs": 120,
+      "deletePageMs": 50,
+      "saveMs": 50,
+      "wasmMemoryAfterOpenMb": 19,
+      "wasmMemoryMb": 57,
+      "peakRssMb": 257
+    },
+    "text-2000.pdf": {
+      "openMs": 377,
+      "firstPageMs": 255,
+      "textAllMs": 18629,
+      "searchMs": 296,
+      "deletePageMs": 123,
+      "saveMs": 50,
+      "wasmMemoryAfterOpenMb": 52,
+      "wasmMemoryMb": 203,
+      "peakRssMb": 417
+    },
+    "scan-100.pdf": {
+      "openMs": 912,
+      "firstPageMs": 371,
+      "textAllMs": 50,
+      "searchMs": 50,
+      "deletePageMs": 167,
+      "saveMs": 287,
+      "wasmMemoryAfterOpenMb": 645,
+      "wasmMemoryMb": 1121,
+      "peakRssMb": 1455
+    }
+  },
+  "web": {
+    "text-10.pdf": {
+      "firstPageMs": 2728,
+      "engineOpenMs": 1000,
+      "searchMs": 1600,
+      "organizeOpenMs": 1174,
+      "deletePageMs": 1000,
+      "doneMs": 1932,
+      "saveMs": 1000,
+      "exportWordMs": 3796,
+      "memoryIdle.rendererRssMb": 584,
+      "memoryAfterOpen.rendererRssMb": 784,
+      "memoryAfterScroll.rendererRssMb": 934,
+      "memoryAfterSave.rendererRssMb": 989,
+      "memoryAfterExport.rendererRssMb": 1054
+    },
+    "text-100.pdf": {
+      "firstPageMs": 3376,
+      "engineOpenMs": 1074,
+      "searchMs": 3202,
+      "organizeOpenMs": 1212,
+      "deletePageMs": 2042,
+      "doneMs": 1532,
+      "saveMs": 1000,
+      "exportWordMs": 30324,
+      "memoryIdle.rendererRssMb": 545,
+      "memoryAfterOpen.rendererRssMb": 811,
+      "memoryAfterScroll.rendererRssMb": 1027,
+      "memoryAfterSave.rendererRssMb": 1079,
+      "memoryAfterExport.rendererRssMb": 964
+    },
+    "text-500.pdf": {
+      "firstPageMs": 4274,
+      "engineOpenMs": 1514,
+      "searchMs": 8342,
+      "organizeOpenMs": 1510,
+      "deletePageMs": 2012,
+      "doneMs": 3894,
+      "saveMs": 2240,
+      "exportWordMs": 100972,
+      "memoryIdle.rendererRssMb": 535,
+      "memoryAfterOpen.rendererRssMb": 861,
+      "memoryAfterScroll.rendererRssMb": 1569,
+      "memoryAfterSave.rendererRssMb": 1612,
+      "memoryAfterExport.rendererRssMb": 1473
+    },
+    "text-2000.pdf": {
+      "firstPageMs": 3546,
+      "engineOpenMs": 1268,
+      "searchMs": 45148,
+      "organizeOpenMs": 2392,
+      "deletePageMs": 1000,
+      "doneMs": 1582,
+      "saveMs": 1460,
+      "exportWordMs": 375438,
+      "memoryIdle.rendererRssMb": 591,
+      "memoryAfterOpen.rendererRssMb": 892,
+      "memoryAfterScroll.rendererRssMb": 1008,
+      "memoryAfterSave.rendererRssMb": 1362
+    },
+    "scan-100.pdf": {
+      "firstPageMs": 4686,
+      "engineOpenMs": 2332,
+      "searchMs": 1464,
+      "organizeOpenMs": 6462,
+      "deletePageMs": 5468,
+      "doneMs": 12734,
+      "saveMs": 6404,
+      "exportWordMs": 69862,
+      "memoryIdle.rendererRssMb": 561,
+      "memoryAfterOpen.rendererRssMb": 2312,
+      "memoryAfterScroll.rendererRssMb": 2708,
+      "memoryAfterSave.rendererRssMb": 4710,
+      "memoryAfterExport.rendererRssMb": 3556
+    }
+  },
+  "sizes": {
+    "wasm.bytes": 51618549,
+    "wasm.gzip": 16586968,
+    "js.bytes": 17423174,
+    "js.gzip": 5659175,
+    "total.bytes": 136375743
+  }
+}

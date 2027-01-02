@@ -1,0 +1,227 @@
+0	line	rtl	استخدام Microsoft Teams
+0	line	rtl	Microsoft Teams هو برنامج الاجتماعات المعتمد
+0	line	rtl	SAP نظام إدارة الموارد
+0	line	rtl	دليل استخدام ZOOD PDF على Windows 11
+0	line	rtl	ZOOD PDF محرر ملفات عربي أولاً
+0	line	rtl	إعداد البريد في Outlook.
+0	line	rtl	تحميل Google Chrome، ثم فتح الملف.
+0	line	rtl	البريد: info@example.com
+0	line	rtl	الموقع www.example.com للتسجيل
+0	line	rtl	QR: رمز الدخول السريع
+0	line	rtl	ABC للتجارة والمقاولات
+0	line	rtl	المرجع: INV-2026-0042
+0	line	rtl	INV-2026-0042 رقم الفاتورة
+0	line	rtl	الطابق 3، مبنى B
+0	line	rtl	هل يدعم النظام PDF؟
+0	line	rtl	Wi-Fi متاح في كل الأدوار
+0	line	rtl	تاريخ الإصدار: 12 March 2026
+0	line	rtl	اسم المستخدم (User name)
+0	line	rtl	(User name) اسم المستخدم
+0	line	rtl	حفظ باسم PDF/A أو DOCX
+0	line	rtl	اختر File ثم Save As من القائمة
+0	line	rtl	خادم SQL Server 2022
+0	line	rtl	المؤهل: بكالوريوس Computer Science من جامعة المدينة
+0	line	rtl	المهارات: Docker و Kubernetes و Terraform
+0	line	rtl	Kubernetes، Docker، Terraform
+0	line	rtl	AWS Certified Solutions Architect عام 2021
+0	line	rtl	Python وJavaScript وGo
+0	line	rtl	اللغات: العربية (اللغة الأم)، English (IELTS 7.5)
+0	line	rtl	الجوال: +966 50 000 0000
+0	line	rtl	نسبة إنجاز المشروع 72.5% في نهاية Q3.
+0	line	rtl	الأسعار لا تشمل ضريبة القيمة المضافة (VAT) 15%.
+0	line	rtl	الاسم / Name
+1	line	rtl	استخدام Microsoft Teams
+1	line	rtl	Microsoft Teams هو برنامج الاجتماعات المعتمد
+1	line	rtl	SAP نظام إدارة الموارد
+1	line	rtl	دليل استخدام ZOOD PDF على Windows 11
+1	line	rtl	ZOOD PDF محرر ملفات عربي أولاً
+1	line	rtl	إعداد البريد في Outlook.
+1	line	rtl	تحميل Google Chrome، ثم فتح الملف.
+1	line	rtl	البريد: info@example.com
+1	line	rtl	الموقع www.example.com للتسجيل
+1	line	rtl	QR: رمز الدخول السريع
+1	line	rtl	ABC للتجارة والمقاولات
+1	line	rtl	المرجع: INV-2026-0042
+1	line	rtl	INV-2026-0042 رقم الفاتورة
+1	line	rtl	الطابق 3، مبنى B
+1	line	rtl	هل يدعم النظام PDF؟
+1	line	rtl	Wi-Fi متاح في كل الأدوار
+1	line	rtl	تاريخ الإصدار: 12 March 2026
+1	line	rtl	اسم المستخدم (User name)
+1	line	rtl	(User name) اسم المستخدم
+1	line	rtl	حفظ باسم PDF/A أو DOCX
+1	line	rtl	اختر File ثم Save As من القائمة
+1	line	rtl	خادم SQL Server 2022
+1	line	rtl	المؤهل: بكالوريوس Computer Science من جامعة المدينة
+1	line	rtl	المهارات: Docker و Kubernetes و Terraform
+1	line	rtl	Kubernetes، Docker، Terraform
+1	line	rtl	AWS Certified Solutions Architect عام 2021
+1	line	rtl	Python وJavaScript وGo
+1	line	rtl	اللغات: العربية (اللغة الأم)، English (IELTS 7.5)
+1	line	rtl	الجوال: +966 50 000 0000
+1	line	rtl	نسبة إنجاز المشروع 72.5% في نهاية Q3.
+1	line	rtl	الأسعار لا تشمل ضريبة القيمة المضافة (VAT) 15%.
+1	line	rtl	الاسم / Name
+2	line	rtl	رقم الموظف Employee ID
+2	line	rtl	المسمى الوظيفي (Job title)
+2	line	rtl	درجة الحرارة في الخادم 25°C
+2	line	rtl	يدعم الجهاز USB-C وBluetooth 5.3
+2	line	rtl	USB-C وBluetooth 5.3 متوفران
+2	line	rtl	استخدم Ctrl+C للنسخ وCtrl+V للصق.
+2	line	rtl	صفحة 3 من 12 | ZOOD PDF
+2	line	rtl	README.md يشرح طريقة التثبيت
+2	line	rtl	معيار ISO 27001:2022 لأمن المعلومات
+2	line	rtl	لماذا Linux؟
+2	line	rtl	الصفحات 12-15 من الدليل
+2	line	rtl	الأعوام 2019-2024
+2	line	rtl	سعة القرص 256 GB والذاكرة 16 GB RAM
+2	line	rtl	السرعة 100 Mbps للتحميل
+2	line	rtl	خصم 50% على Google Workspace
+2	line	rtl	في عام 2026، Microsoft أعلنت عن نسخة جديدة
+2	line	rtl	الدرس 3 – Excel للمبتدئين
+2	line	rtl	الفصل 2: Introduction to Python
+2	line	rtl	المادة (5) من العقد
+2	line	rtl	رقم الآيبان: SA03 8000 0000 6080 1016 7519
+2	line	rtl	تم الدفع (مدى / Visa / Mastercard)
+2	line	rtl	القسط 1/12
+2	line	rtl	الساعة 9:30 AM بتوقيت الرياض
+2	line	rtl	شركة Example (Riyadh) المحدودة
+2	line	rtl	مدير المشروع | Project Manager
+2	line	rtl	نظام ERP (Enterprise Resource Planning) موحد
+2	line	rtl	نظام Enterprise Resource Planning (ERP) موحد
+2	line	rtl	الشهادة: CCNA 200-301
+2	line	rtl	Samsung Galaxy S24 (256 GB) متوفر
+2	line	rtl	فاتورة رقم INV-889 بتاريخ 5 May 2027
+3	line	rtl	رقم الموظف Employee ID
+3	line	rtl	المسمى الوظيفي (Job title)
+3	line	rtl	درجة الحرارة في الخادم 25°C
+3	line	rtl	يدعم الجهاز USB-C وBluetooth 5.3
+3	line	rtl	USB-C وBluetooth 5.3 متوفران
+3	line	rtl	استخدم Ctrl+C للنسخ وCtrl+V للصق.
+3	line	rtl	صفحة 3 من 12 | ZOOD PDF
+3	line	rtl	README.md يشرح طريقة التثبيت
+3	line	rtl	معيار ISO 27001:2022 لأمن المعلومات
+3	line	rtl	لماذا Linux؟
+3	line	rtl	الصفحات 12-15 من الدليل
+3	line	rtl	الأعوام 2019-2024
+3	line	rtl	سعة القرص 256 GB والذاكرة 16 GB RAM
+3	line	rtl	السرعة 100 Mbps للتحميل
+3	line	rtl	خصم 50% على Google Workspace
+3	line	rtl	في عام 2026، Microsoft أعلنت عن نسخة جديدة
+3	line	rtl	الدرس 3 – Excel للمبتدئين
+3	line	rtl	الفصل 2: Introduction to Python
+3	line	rtl	المادة (5) من العقد
+3	line	rtl	رقم الآيبان: SA03 8000 0000 6080 1016 7519
+3	line	rtl	تم الدفع (مدى / Visa / Mastercard)
+3	line	rtl	القسط 1/12
+3	line	rtl	الساعة 9:30 AM بتوقيت الرياض
+3	line	rtl	شركة Example (Riyadh) المحدودة
+3	line	rtl	مدير المشروع | Project Manager
+3	line	rtl	نظام ERP (Enterprise Resource Planning) موحد
+3	line	rtl	نظام Enterprise Resource Planning (ERP) موحد
+3	line	rtl	الشهادة: CCNA 200-301
+3	line	rtl	Samsung Galaxy S24 (256 GB) متوفر
+3	line	rtl	فاتورة رقم INV-889 بتاريخ 5 May 2027
+4	line	ltr	The word كتاب means book
+4	line	ltr	كتاب means book
+4	line	ltr	The word for book is كتاب
+4	line	ltr	The word for book is كتاب.
+4	line	ltr	City: الرياض
+4	line	ltr	محرر زود is an Arabic-first editor
+4	line	ltr	Street: طريق الملك فهد, Riyadh
+4	line	ltr	Press حفظ to keep the file
+4	line	ltr	Press إلغاء, then حفظ.
+4	line	ltr	The stamp says مدفوع (paid).
+4	line	ltr	Form نموذج ١٢ is out of date
+4	line	ltr	From الرياض to جدة
+4	line	ltr	Customer: شركة النخيل (Al Nakheel Co.)
+4	line	ltr	Translate «مرحبا» into English
+4	line	ltr	الرياض, Saudi Arabia
+4	line	ltr	Prices do not include VAT (ضريبة القيمة المضافة).
+4	line	ltr	Deliver to: مبنى الإدارة
+4	line	ltr	The sign on the door says مستودع ٤.
+4	line	ltr	He wrote «سنبدأ العمل غداً صباحاً» on the whiteboard and left.
+4	line	ltr	Enclosed: نسخة من السجل التجاري
+4	line	ltr	Name / الاسم
+4	line	ltr	Employee ID رقم الموظف
+4	line	ltr	Nationality / الجنسية
+4	line	ltr	Page 3 of 12 | محرر زود
+4	line	ltr	Saudi riyal (ر.س) is the currency.
+4	line	ltr	Send it to خالد, then to نورة.
+4	line	ltr	Typed as شكراً!
+4	line	ltr	محمد and أحمد are on leave
+4	line	ltr	The price is 250 ريال per night.
+4	line	ltr	Translate: شكراً = thank you
+4	line	ltr	The letters ا، ب، ت come first.
+4	line	ltr	See صفحة ١٢ for details.
+5	line	ltr	The word كتاب means book
+5	line	ltr	كتاب means book
+5	line	ltr	The word for book is كتاب
+5	line	ltr	The word for book is كتاب.
+5	line	ltr	City: الرياض
+5	line	ltr	محرر زود is an Arabic-first editor
+5	line	ltr	Street: طريق الملك فهد, Riyadh
+5	line	ltr	Press حفظ to keep the file
+5	line	ltr	Press إلغاء, then حفظ.
+5	line	ltr	The stamp says مدفوع (paid).
+5	line	ltr	Form نموذج ١٢ is out of date
+5	line	ltr	From الرياض to جدة
+5	line	ltr	Customer: شركة النخيل (Al Nakheel Co.)
+5	line	ltr	Translate «مرحبا» into English
+5	line	ltr	الرياض, Saudi Arabia
+5	line	ltr	Prices do not include VAT (ضريبة القيمة المضافة).
+5	line	ltr	Deliver to: مبنى الإدارة
+5	line	ltr	The sign on the door says مستودع ٤.
+5	line	ltr	He wrote «سنبدأ العمل غداً صباحاً» on the whiteboard and left.
+5	line	ltr	Enclosed: نسخة من السجل التجاري
+5	line	ltr	Name / الاسم
+5	line	ltr	Employee ID رقم الموظف
+5	line	ltr	Nationality / الجنسية
+5	line	ltr	Page 3 of 12 | محرر زود
+5	line	ltr	Saudi riyal (ر.س) is the currency.
+5	line	ltr	Send it to خالد, then to نورة.
+5	line	ltr	Typed as شكراً!
+5	line	ltr	محمد and أحمد are on leave
+5	line	ltr	The price is 250 ريال per night.
+5	line	ltr	Translate: شكراً = thank you
+5	line	ltr	The letters ا، ب، ت come first.
+5	line	ltr	See صفحة ١٢ for details.
+6	line	ltr	Riyadh (الرياض) and Jeddah (جدة)
+6	line	ltr	Invoice for شركة زود (Zood Co.), Riyadh
+6	line	ltr	Ask for قهوة عربية (سعودية) at the desk
+6	line	ltr	Written by د. سارة الحربي, 2027
+7	line	ltr	Riyadh (الرياض) and Jeddah (جدة)
+7	line	ltr	Invoice for شركة زود (Zood Co.), Riyadh
+7	line	ltr	Ask for قهوة عربية (سعودية) at the desk
+7	line	ltr	Written by د. سارة الحربي, 2027
+8	row	rtl	الصنف	الوصف	الكمية	السعر
+8	row	rtl	HP LaserJet Pro	طابعة ليزر	4	1,150.00
+8	row	rtl	كابل HDMI	طول 3 متر	20	45.00
+8	row	rtl	حبر أصلي	HP 59A أسود	8	310.00
+8	row	rtl	ضمان	3 سنوات لدى Dell	12	150.00
+8	row	ltr	Item	Arabic name	Qty	Price
+8	row	ltr	Office chair	كرسي مكتب	14	350.00
+8	row	ltr	Meeting table	طاولة اجتماعات	2	1,900.00
+8	row	ltr	Whiteboard	سبورة بيضاء	5	210.00
+8	row	ltr	Water dispenser	برادة ماء	3	640.00
+8	row	ltr	No.	City	In Arabic	Region
+8	row	ltr	1	Riyadh	الرياض	Central
+8	row	ltr	2	Jeddah	جدة	West
+8	row	ltr	3	Dammam	الدمام	East
+8	row	ltr	4	Abha	أبها	South
+9	text	rtl	يعتمد الفريق على Microsoft Teams في الاجتماعات اليومية، وعلى SharePoint Online في حفظ الملفات، ثم ترسل النسخة النهائية عبر Outlook إلى مدير الإدارة قبل نهاية يوم الخميس من كل أسبوع.
+9	text	rtl	يعتمد الفريق على Microsoft Teams في الاجتماعات اليومية، وعلى SharePoint Online في حفظ الملفات، ثم ترسل النسخة النهائية عبر Outlook إلى مدير الإدارة قبل نهاية يوم الخميس من كل أسبوع.
+9	text	rtl	Microsoft Teams, SharePoint Online, Power BI و Google Chrome برامج يحتاجها كل موظف جديد، ويطلبها مدير الإدارة من فريق الدعم الفني عبر نموذج IT-204 قبل أول يوم عمل له في الشركة.
+9	text	rtl	Microsoft Teams, SharePoint Online, Power BI و Google Chrome برامج يحتاجها كل موظف جديد، ويطلبها مدير الإدارة من فريق الدعم الفني عبر نموذج IT-204 قبل أول يوم عمل له في الشركة.
+9	text	rtl	أطلقت الشركة نسختها الجديدة من ZOOD PDF في 14 March 2027، وتدعم Windows 11 وAndroid، وبلغت نسبة رضا العملاء 96% في أول شهر. ويبلغ حجم التطبيق 85 MB فقط، ويعمل دون اتصال بالإنترنت على أجهزة بذاكرة 4 GB أو أكثر.
+9	text	rtl	أطلقت الشركة نسختها الجديدة من ZOOD PDF في 14 March 2027، وتدعم Windows 11 وAndroid، وبلغت نسبة رضا العملاء 96% في أول شهر. ويبلغ حجم التطبيق 85 MB فقط، ويعمل دون اتصال بالإنترنت على أجهزة بذاكرة 4 GB أو أكثر.
+9	text	rtl	Mark Lee عرض نتائج اختبار النظام الجديد، وذكر أن Oracle سترسل نسخة محدثة قبل نهاية الشهر، وأن الفريق ينتظر موافقة الإدارة المالية.
+9	text	rtl	Mark Lee عرض نتائج اختبار النظام الجديد، وذكر أن Oracle سترسل نسخة محدثة قبل نهاية الشهر، وأن الفريق ينتظر موافقة الإدارة المالية.
+10	text	ltr	Write the word شكرا at the top of the letter, then the name of the company, شركة النخيل للتجارة, and its city, الرياض, before the date. The stamp مدفوع goes at the foot of the last page, beside the name of the manager, محمد العتيبي.
+10	text	ltr	Write the word شكرا at the top of the letter, then the name of the company, شركة النخيل للتجارة, and its city, الرياض, before the date. The stamp مدفوع goes at the foot of the last page, beside the name of the manager, محمد العتيبي.
+10	text	ltr	The new edition was launched in الرياض on 14 March 2027 under the slogan أسرع وأبسط, and 96% of customers in المنطقة الشرقية said they would recommend it to a friend. The app is called محرر زود.
+10	text	ltr	The new edition was launched in الرياض on 14 March 2027 under the slogan أسرع وأبسط, and 96% of customers in المنطقة الشرقية said they would recommend it to a friend. The app is called محرر زود.
+11	text	ltr	Write the word شكرا at the top of the letter, then the name of the company, شركة النخيل للتجارة, and its city, الرياض, before the date. The stamp مدفوع goes at the foot of the last page, beside the name of the manager, محمد العتيبي.
+11	text	rtl	Microsoft Teams, SharePoint Online, Power BI و Google Chrome برامج يحتاجها كل موظف جديد، ويطلبها مدير الإدارة من فريق الدعم الفني عبر نموذج IT-204 قبل أول يوم عمل له في الشركة.
+11	text	ltr	The new edition was launched in الرياض on 14 March 2027 under the slogan أسرع وأبسط, and 96% of customers in المنطقة الشرقية said they would recommend it to a friend. The app is called محرر زود.
+11	text	rtl	أطلقت الشركة نسختها الجديدة من ZOOD PDF في 14 March 2027، وتدعم Windows 11 وAndroid، وبلغت نسبة رضا العملاء 96% في أول شهر. ويبلغ حجم التطبيق 85 MB فقط، ويعمل دون اتصال بالإنترنت على أجهزة بذاكرة 4 GB أو أكثر.

@@ -55,6 +55,19 @@ pub struct ParagraphInfo {
     /// edit that keeps to its letters is then drawn in that very font
     /// (`replace_paragraph` with an empty `font`).
     pub own_font: bool,
+    /// Whether moving the words moves what is seen: false for the invisible
+    /// text over a scan's picture (`text.move` answers `E_PICTURE`).
+    pub movable: bool,
+    /// Whether the words were added, changed or moved here: a block of their
+    /// own.
+    pub added: bool,
+    /// How wide its lines run from their start edge before they wrap, when
+    /// other words are set in it; undefined when they run on into the free
+    /// room beside them (`text.room`).
+    pub run: Option<f32>,
+    /// How far outside the box its letters and marks start: past the left,
+    /// top, right and bottom edge.
+    pub reach: Vec<f32>,
 }
 
 #[wasm_bindgen]
@@ -153,14 +166,15 @@ impl Document {
     pub fn paragraphs(&self, index: usize) -> Result<Vec<ParagraphInfo>, JsError> {
         use warraq_text::Alignment;
         let fonts = self.0.paragraph_fonts(index).map_err(js_err)?;
+        let reach = self.0.paragraph_reach(index).map_err(js_err)?;
         Ok(self
             .0
             .paragraphs(index)
             .map_err(js_err)?
             .into_iter()
-            .zip(fonts)
+            .zip(fonts.into_iter().zip(reach))
             .enumerate()
-            .map(|(i, (p, font))| ParagraphInfo {
+            .map(|(i, (p, (font, reach)))| ParagraphInfo {
                 index: i,
                 text: p.text,
                 x: p.bbox.0,
@@ -194,6 +208,10 @@ impl Document {
                     .map_or("unknown", |f| f.class.as_str())
                     .into(),
                 own_font: font.own_font,
+                movable: font.movable,
+                added: font.added,
+                run: font.run,
+                reach: reach.to_vec(),
             })
             .collect())
     }

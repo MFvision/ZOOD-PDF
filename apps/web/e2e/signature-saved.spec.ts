@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { INVOICE, chooseTool, openPdf, pageBox, test } from './helpers';
+import { INVOICE, chooseTool, openPdf, pageBox, showWholePage, test } from './helpers';
+import { INSTALLED } from './installed';
 import { core } from './pdfBytes';
 
 /**
@@ -39,11 +40,60 @@ async function openFillSign(page: Page, file: string): Promise<void> {
   await chooseTool(page, 'Fill & sign');
 }
 
+/**
+ * How many signatures this browser has kept (the store of
+ * `embed/savedSignatures.ts`), or -1 when it cannot be read.
+ *
+ * Keeping a new signature is a read and then a write, some tens of
+ * milliseconds after Save is pressed. No person closes the app that fast; a
+ * test does. "A typed signature turns by the buttons alone" reloaded in that
+ * moment, found no signature offered, and failed four of GitHub's seven builds
+ * of 2026-12-21; here it took a browser slowed six times to see it once. So
+ * these tests close the app when the signature is kept, as it is for a person.
+ */
+async function keptSignatures(page: Page): Promise<number> {
+  // The desktop app keeps them in a sealed file of its own, not in the browser's store.
+  if (INSTALLED) {
+    return page.evaluate(async () => {
+      const host = (window as unknown as { __TAURI_INTERNALS__: { invoke(command: string): Promise<string | null> } }).__TAURI_INTERNALS__;
+      const kept = JSON.parse((await host.invoke('saved_signatures_get')) ?? '{}') as { entries?: unknown[] };
+      return kept.entries?.length ?? 0;
+    });
+  }
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const opening = indexedDB.open('zood-signatures', 1);
+        // Not there yet: nothing is kept, and this look must not be what makes it.
+        opening.onupgradeneeded = () => opening.transaction?.abort();
+        opening.onerror = () => resolve(0);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          const done = (count: number) => {
+            db.close();
+            resolve(count);
+          };
+          try {
+            const read = db.transaction('entries', 'readonly').objectStore('entries').get('saved');
+            read.onsuccess = () => {
+              const kept = (read.result as { value?: { entries?: unknown } } | undefined)?.value?.entries;
+              done(Array.isArray(kept) ? kept.length : 0);
+            };
+            read.onerror = () => done(-1);
+          } catch {
+            done(-1);
+          }
+        };
+      }),
+  );
+}
+
 /** Where on the page a placed signature goes: the empty foot of the invoice (or wherever `at` says). */
 async function placeOffered(page: Page, at: [number, number] = [0.5, 0.9]): Promise<void> {
   await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
   await expect(offered(page).first()).toBeVisible();
   await offered(page).first().click();
+  await showWholePage(page);
   const sheet = await pageBox(page);
   const x = sheet.x + sheet.width * at[0];
   const y = sheet.y + sheet.height * at[1];
@@ -185,6 +235,7 @@ test('a drawn signature is remembered after the app is reopened, tilts, and is s
   await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
   await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
   await expect(offered(page)).toHaveCount(1);
+  await expect.poll(() => keptSignatures(page)).toBe(1);
 
   // The app is closed and opened again.
   await page.reload();
@@ -244,6 +295,7 @@ test('a typed signature turns by the buttons alone, on a page that is itself tur
   await embed(page).getByRole('button', { name: 'Type', exact: true }).click();
   await embed(page).getByPlaceholder('e.g. John Smith').fill('Test Signer');
   await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => keptSignatures(page)).toBe(1);
 
   await page.reload();
   await openFillSign(page, sideways);
@@ -272,6 +324,70 @@ test('a typed signature turns by the buttons alone, on a page that is itself tur
   expect(apart(direction.angle, 30), `the name runs at ${direction.angle}°`).toBeLessThan(4);
 });
 
+/** The invoice with its page turned `quarterTurns` (/Rotate), written beside the results. */
+async function turnedInvoice(quarterTurns: number): Promise<string> {
+  const { Document } = (await core()) as unknown as {
+    Document: { open(bytes: Uint8Array): { call(op: string, args: string, blobs: Uint8Array[]): unknown; save(): Uint8Array; free(): void } };
+  };
+  const source = Document.open(new Uint8Array(readFileSync(INVOICE)));
+  source.call('pages.rotate', JSON.stringify({ pages: [0], quarterTurns }), []);
+  const path = `test-results/signature-saved-turned-${quarterTurns}.pdf`;
+  mkdirSync('test-results', { recursive: true });
+  writeFileSync(path, source.save());
+  source.free();
+  return path;
+}
+
+/** The box a mark takes on the page as stored, and that page's size. */
+async function markBox(page: Page): Promise<{ x: number; y: number; right: number; bottom: number; width: number; height: number }> {
+  return page.evaluate(async () => {
+    type Rect = { origin: { x: number; y: number }; size: { width: number; height: number } };
+    type State = { byUid: Record<string, { object: { rect: Rect } }> };
+    type Plugin = {
+      getActiveDocumentId(): string;
+      getActiveDocument(): { pages: { size: { width: number; height: number } }[] };
+      forDocument(id: string): { getState(): State };
+    };
+    type Registry = { getPlugin(id: string): { provides(): Plugin } };
+    const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<Registry> }).registry;
+    const documents = registry.getPlugin('document-manager').provides();
+    const state = registry.getPlugin('annotation').provides().forDocument(documents.getActiveDocumentId()).getState();
+    const { origin, size } = Object.values(state.byUid)[0]!.object.rect;
+    return { x: origin.x, y: origin.y, right: origin.x + size.width, bottom: origin.y + size.height, ...documents.getActiveDocument().pages[0]!.size };
+  });
+}
+
+// The break-test of 2026-12-31 (bug list G4): a drawn signature lay on its
+// side on a turned page, where a typed one was stood upright.
+for (const quarterTurns of [1, 2, 3]) {
+  test(`a drawn signature is placed upright on a page turned ${quarterTurns * 90} degrees, and saved so`, async ({ page, stayLocal: _ }) => {
+    const turned = await turnedInvoice(quarterTurns);
+    await page.goto('/');
+    await openFillSign(page, turned);
+    await pane(page).getByRole('button', { name: 'Create a signature', exact: true }).click();
+    await expect(pad(page, 0)).toBeVisible();
+    await drawSignature(page);
+    await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
+    // The edge of the page: turned, the signature is still wholly on it.
+    await placeOffered(page, [0.97, quarterTurns === 2 ? 0.03 : 0.12]);
+    await expect(angleField(page)).toHaveValue('0', { timeout: 5000 });
+    expect(await marks(page)).toEqual([{ type: 15, rotation: 360 - quarterTurns * 90, subject: 'Signature' }]);
+    const box = await markBox(page);
+    expect(box.x).toBeGreaterThanOrEqual(-0.5);
+    expect(box.y).toBeGreaterThanOrEqual(-0.5);
+    expect(box.right).toBeLessThanOrEqual(box.width + 0.5);
+    expect(box.bottom).toBeLessThanOrEqual(box.height + 0.5);
+
+    const saved = await save(page, `drawn-turned-${quarterTurns}`);
+    const direction = inkDirection(await draw(turned), await draw(saved));
+    expect(direction.pixels).toBeGreaterThan(300);
+    expect(apart(direction.angle, 0), `the ink runs at ${direction.angle}°`).toBeLessThan(4);
+    // One Undo takes the whole signature away, not its turn alone.
+    await embed(page).getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => marks(page)).toEqual([]);
+  });
+}
+
 test('a removed signature is not offered again, and the others stay', async ({ page, stayLocal: _ }) => {
   await page.goto('/');
   await openFillSign(page, INVOICE);
@@ -284,9 +400,11 @@ test('a removed signature is not offered again, and the others stay', async ({ p
   }
   await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
   await expect(offered(page)).toHaveCount(2);
+  await expect.poll(() => keptSignatures(page)).toBe(2);
   await embed(page).getByTitle('Remove signature').first().click();
   await expect(offered(page)).toHaveCount(1);
 
+  // At once, on purpose: a removal holds even when the page goes before the store has written it.
   await page.reload();
   await openFillSign(page, INVOICE);
   await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
@@ -320,3 +438,42 @@ test('the app opens and signs when what was kept is not signatures at all', asyn
   await expect(embed(page).getByText('No signatures yet. Create one to get started.')).toBeVisible();
   await expect(offered(page)).toHaveCount(0);
 });
+
+/**
+ * In a narrow window the list is a sheet over the lower half of the page. It
+ * stayed there once a signature was chosen from it: the press that was to put
+ * the signature down only closed the sheet, and it took a second one (found
+ * 2027-01-02, at 1024 by 677 with the tools' panel open).
+ */
+for (const kind of ['signature', 'stamp'] as const) {
+  test(`in a narrow window the list goes once a ${kind} is chosen, and the first press puts it down`, async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1024, height: 677 });
+    await page.goto('/');
+    await openFillSign(page, INVOICE);
+    const list = embed(page).locator('[data-sidebar-id]');
+    if (kind === 'signature') {
+      await pane(page).getByRole('button', { name: 'Create a signature', exact: true }).click();
+      await embed(page).getByRole('button', { name: 'Type', exact: true }).click();
+      await embed(page).getByPlaceholder('e.g. John Smith').fill('First Signer');
+      await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(embed(page).getByPlaceholder('e.g. John Smith')).toHaveCount(0);
+      await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
+      await offered(page).first().click();
+    } else {
+      await pane(page).getByRole('button', { name: 'Stamp', exact: true }).click();
+      await list.locator('.grid > div').first().click();
+    }
+    // Where the sheet was: the lower half of what is seen of the page.
+    const view = await embed(page).boundingBox();
+    const sheet = await pageBox(page);
+    const x = sheet.x + sheet.width / 2;
+    const y = view!.y + view!.height * 0.75;
+    await expect(list).toHaveCount(0);
+    await page.mouse.move(x, y, { steps: 4 });
+    await page.mouse.click(x, y);
+    await expect(embed(page).locator('[data-epdf-rotation-handle]')).toBeVisible();
+    // It is asked for again, and is there again.
+    await pane(page).getByRole('button', { name: kind === 'signature' ? 'Place signature' : 'Stamp', exact: true }).click();
+    await expect(list).toBeVisible();
+  });
+}

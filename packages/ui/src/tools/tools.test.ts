@@ -50,6 +50,15 @@ describe('the tool list tells the truth about itself', () => {
     }
   });
 
+  it('says which tool a button puts in the hand, for every button that puts one there', () => {
+    // Without it the panel shows nothing as on while the tool is in use: Prepare
+    // form's five were left out when the others got theirs (row L29, 2026-12-31).
+    // A link is put on words already chosen, through a window: nothing is in the hand.
+    const puts = (command: string) => /^(annotation|insert|form):add-|^redaction:redact-/.test(command) && command !== 'annotation:add-link';
+    const buttons = TOOLS.flatMap((tool) => tool.actions ?? []);
+    expect(buttons.filter((action) => puts(action.command) !== Boolean(action.hand?.length)).map((action) => action.command)).toEqual([]);
+  });
+
   it('never offers controls on a tool it still calls Later', () => {
     for (const tool of TOOLS.filter((candidate) => !candidate.implemented)) {
       expect(tool.actions ?? [], tool.id).toHaveLength(0);

@@ -2,13 +2,14 @@ use crate::cache::{Cache, CacheKey};
 use crate::color::ColorSpace;
 use crate::convert::convert_transform;
 use crate::font::{Font, StandardFont};
-use crate::interpret::state::{ClipType, State, TextStateFont};
+use crate::interpret::state::{ClipType, NamedState, State, TextStateFont, place};
 use crate::ocg::OcgState;
 use crate::util::{BezPathExt, Float64Ext};
 use crate::{ClipPath, Device, FillRule, InterpreterSettings, StrokeProps};
 use hayro_syntax::content::ops::Transform;
 use hayro_syntax::object::Dict;
 use hayro_syntax::object::Name;
+use hayro_syntax::object::Object;
 use hayro_syntax::page::Resources;
 use hayro_syntax::xref::XRef;
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
@@ -27,6 +28,11 @@ pub(crate) const MAX_NESTED_INTERPRETATION_DEPTH: u32 = 50;
 pub struct InterpreterCache<'a> {
     pub(crate) font_cache: Rc<RefCell<HashMap<u128, Option<Font<'a>>>>>,
     pub(crate) object_cache: Cache,
+    /// ZOOD: the named fonts read so far, the named colour spaces and the
+    /// named graphics states; none for a name that the dictionary asked does not have.
+    pub(crate) named_fonts: Rc<RefCell<HashMap<u128, Option<Option<TextStateFont<'a>>>>>>,
+    pub(crate) named_spaces: Rc<RefCell<HashMap<u128, Option<Option<ColorSpace>>>>>,
+    pub(crate) graphics_states: Rc<RefCell<HashMap<u128, Option<Rc<NamedState<'a>>>>>>,
 }
 
 impl<'a> Default for InterpreterCache<'a> {
@@ -41,6 +47,9 @@ impl<'a> InterpreterCache<'a> {
         Self {
             font_cache: Rc::new(RefCell::new(HashMap::new())),
             object_cache: Cache::new(),
+            named_fonts: Rc::new(RefCell::new(HashMap::new())),
+            named_spaces: Rc::new(RefCell::new(HashMap::new())),
+            graphics_states: Rc::new(RefCell::new(HashMap::new())),
         }
     }
 }
@@ -129,28 +138,33 @@ impl<'a> Context<'a> {
         self.bbox.push(new);
     }
 
+    // ZOOD PDF: was a part of `push_clip_path`; a form's box is asked too.
+    pub(crate) fn covers_bbox(&self, clip_path: &BezPath) -> bool {
+        let Some(clip_rect) = path_as_rect(clip_path) else {
+            return false;
+        };
+        let cur_bbox = self.bbox();
+
+        cur_bbox
+            .min_x()
+            .is_nearly_greater_or_equal(clip_rect.min_x())
+            && cur_bbox
+                .min_y()
+                .is_nearly_greater_or_equal(clip_rect.min_y())
+            && cur_bbox.max_x().is_nearly_less_or_equal(clip_rect.max_x())
+            && cur_bbox.max_y().is_nearly_less_or_equal(clip_rect.max_y())
+    }
+
     pub(crate) fn push_clip_path(
         &mut self,
         clip_path: BezPath,
         fill: FillRule,
         device: &mut impl Device<'a>,
     ) {
-        if let Some(clip_rect) = path_as_rect(&clip_path) {
-            let cur_bbox = self.bbox();
-
-            // If the clip path is a rect and completely covers the current bbox, don't emit it.
-            if cur_bbox
-                .min_x()
-                .is_nearly_greater_or_equal(clip_rect.min_x())
-                && cur_bbox
-                    .min_y()
-                    .is_nearly_greater_or_equal(clip_rect.min_y())
-                && cur_bbox.max_x().is_nearly_less_or_equal(clip_rect.max_x())
-                && cur_bbox.max_y().is_nearly_less_or_equal(clip_rect.max_y())
-            {
-                self.get_mut().clips.push(ClipType::Dummy);
-                return;
-            }
+        // If the clip path is a rect and completely covers the current bbox, don't emit it.
+        if self.covers_bbox(&clip_path) {
+            self.get_mut().clips.push(ClipType::Dummy);
+            return;
         }
 
         let bbox = clip_path.bounding_box();
@@ -267,12 +281,28 @@ impl<'a> Context<'a> {
         resources: &Resources<'_>,
         name: &Name<'_>,
     ) -> Option<ColorSpace> {
-        let cs_object = resources.get_color_space(name)?;
-        self.interpreter_cache
-            .object_cache
-            .get_or_insert_with(cs_object.cache_key(), || {
-                ColorSpace::new(cs_object.clone(), &self.interpreter_cache.object_cache)
-            })
+        // ZOOD: read once, as fonts and graphics states are.
+        let mut resources = Some(resources);
+        while let Some(own) = resources {
+            let key = place(&own.color_spaces, name);
+            let known = self.interpreter_cache.named_spaces.borrow().get(&key).cloned();
+            let found = known.unwrap_or_else(|| {
+                let cache = &self.interpreter_cache.object_cache;
+                let read = own.color_spaces.get::<Object<'_>>(&**name).map(|object| {
+                    cache.get_or_insert_with(object.cache_key(), || {
+                        ColorSpace::new(object.clone(), cache)
+                    })
+                });
+                let mut spaces = self.interpreter_cache.named_spaces.borrow_mut();
+                spaces.insert(key, read.clone());
+                read
+            });
+            if let Some(space) = found {
+                return space;
+            }
+            resources = own.parent();
+        }
+        None
     }
 
     pub(crate) fn stroke_props(&self) -> StrokeProps {

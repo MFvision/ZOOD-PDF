@@ -1,0 +1,27 @@
+0	line	rtl	البرامج المستخدمة: Word؛ Excel؛ PowerPoint.
+0	line	rtl	يعمل القسم على SAP؛ Oracle وغيرها من الأنظمة.
+0	line	rtl	هل تستخدم Windows؟ macOS مدعوم أيضاً.
+0	line	rtl	هل الملف بصيغة PDF؟ Word لا يكفي.
+0	line	rtl	الموردون: Dell؛ HP؛ Lenovo؛ Cisco
+0	line	rtl	المرفقات: Invoice 2026؛ Contract 12؛ Annex B
+0	line	rtl	الأجهزة: iPhone 15؛ iPad 10؛ 3 شاشات
+0	line	rtl	المقاسات: 16 GB؛ 32 GB؛ 64 GB
+0	line	rtl	الأسعار: SR 250؛ SR 300
+0	line	rtl	البرامج: Microsoft Word؛ Adobe Acrobat Reader؛ ZOOD
+0	line	rtl	الأنظمة (Windows؛ macOS؛ Linux) مدعومة
+0	line	rtl	الأنظمة (Windows 11)؛ Linux مدعومة
+0	line	rtl	المواقع: www.example.sa؛ info@example.sa
+0	line	rtl	هل وصل الملف؟ نعم؛ وصل أمس.
+0	line	rtl	الأرقام: 12؛ 15؛ 18
+0	line	rtl	الأرقام: ١٢؛ ١٥؛ ١٨
+0	line	rtl	التواريخ: 14/05/2026؛ 15/05/2026
+0	line	rtl	البرامج: Word, Excel, PowerPoint.
+0	line	rtl	البرامج: Word، Excel، PowerPoint.
+0	line	rtl	Word؛ Excel؛ PowerPoint كلها متاحة
+0	line	rtl	الإصدار Office 365؛ 2024 أو أحدث
+0	line	rtl	استخدم «Word»؛ «Excel» للتقارير
+1	line	ltr	The programs are Word; Excel; PowerPoint.
+1	line	ltr	The word كتاب؛ is a book.
+1	line	ltr	The words كتاب؛ قلم are two.
+1	line	ltr	He asked كيف؟ and left.
+1	line	ltr	He asked كيف الحال؟ أين أنت؟ and left.

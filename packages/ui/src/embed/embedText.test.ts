@@ -2,7 +2,7 @@ import { MatchFlag, PdfTaskHelper } from '@embedpdf/models';
 import type { PageTextSlice, PdfPageGeometry, PdfTask, SearchAllPagesResult, SearchResult } from '@embedpdf/models';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { describe, expect, it } from 'vitest';
-import { installWarraqText, mergeResults, prefersWarraq, selectedBoxes, toSearchResults } from './embedText';
+import { installWarraqText, mergeResults, prefersWarraq, selectedBoxes, selectedLines, toSearchResults } from './embedText';
 import type { TextReading, WarraqHit } from './embedText';
 
 const hit = (page: number, text: string, x: number, y: number): WarraqHit => ({
@@ -92,6 +92,29 @@ describe("which reading a copy takes", () => {
     // Warraq read nothing there (an artifact it leaves out): PDFium's stands.
     expect(prefersWarraq('ﺔﻴﺑﺮﻌﻟا', ' ')).toBe(false);
   });
+
+  it("is Warraq's where the two read the same characters in another order", () => {
+    // A reference number in an Arabic line: no Arabic letter in it, and PDFium has it as drawn.
+    expect(prefersWarraq('-2026-0042INV', 'INV-2026-0042')).toBe(true);
+    expect(prefersWarraq('00.1,200', '1,200.00')).toBe(true);
+    // Other characters altogether (a running head Warraq leaves out): PDFium's stands.
+    expect(prefersWarraq('Page 3 of 9', 'Page 3')).toBe(false);
+    expect(prefersWarraq('INV-2026-0042', ' INV-2026-0042 ')).toBe(false);
+  });
+});
+
+describe('the lines of a selection with shadows', () => {
+  it('leave out the line below that only the tall box of a far shadow reached', () => {
+    expect(selectedLines('AAnnual report 2026 nnual report 2026', 'Annual report 2026\nThe words below the title.')).toBe('Annual report 2026');
+    expect(selectedLines('االلتتققررييرر', 'التقرير\nالسطر الذي تحت العنوان.')).toBe('التقرير');
+  });
+
+  it('are all kept where all were selected, whichever letters PDFium has for them', () => {
+    const both = 'Annual report 2026\nThe words below the title.';
+    expect(selectedLines(`AAnnual report 2026 nnual report 2026\r\nThe words below the title.`, both)).toBe(both);
+    expect(selectedLines('ﺔﻴﺑﺮﻌﻟاﺔﻴﺑﺮﻌﻟا', 'العربية')).toBe('العربية');
+    expect(selectedLines('', 'العربية')).toBe('العربية');
+  });
 });
 
 /** An engine and a registry, as far as the replaced calls go. */
@@ -154,6 +177,18 @@ describe('the engine calls, replaced', () => {
     const text = await engine.getTextSlices(doc, [{ pageIndex: 0, charIndex: 8, charCount: 3 }]).toPromise();
     expect(text).toEqual(['العربية']);
     expect(asked).toEqual([['view.text', { page: 0, boxes: [{ x: 0, y: 130, width: 28, height: 12 }] }]]);
+  });
+
+  it('copy has a word with a shadow once, where the core says it is drawn twice', async () => {
+    const copied = async (twice: boolean, read: string) => {
+      const { engine, registry } = fakeViewer([], ['AAnnnnuuaall']);
+      installWarraqText(registry, async () => ({ call: async <T,>() => ({ result: { text: read, twice } as T }) }));
+      return engine.getTextSlices(doc, [{ pageIndex: 0, charIndex: 8, charCount: 3 }]).toPromise();
+    };
+    expect(await copied(true, 'Annual')).toEqual(['Annual']);
+    // A word written that way, and a core that read nothing: PDFium's stands.
+    expect(await copied(false, 'Annual')).toEqual(['AAnnnnuuaall']);
+    expect(await copied(true, ' ')).toEqual(['AAnnnnuuaall']);
   });
 
   it("copy keeps PDFium's text when Warraq's core fails", async () => {

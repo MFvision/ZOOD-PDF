@@ -1,3 +1,4 @@
+import { joinTwoPartLetters } from '../i18n/arabicLetters';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -18,10 +19,13 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Dialog } from '../components/Dialog';
+import { SETTINGS_BOOK } from '../ask/settingsBook';
+import type { SettingEntry } from '../ask/settingsBook';
 import { isTauriHost } from '../core/host-tauri';
 import { Icon } from '../components/Icon';
 import { useI18n } from '../i18n/useT';
-import type { TKey } from '../i18n/messages';
+import { translate } from '../i18n/messages';
+import type { Lang, TKey } from '../i18n/messages';
 import { useAppDispatch, useAppState } from '../state/AppContext';
 import { AboutPage, AiPage, AppearancePage, CloudPage, FontsPage, GeneralPage, HistoryPage, HomePage, QuickPage, ShortcutsPage, SupportPage, ViewingPage, WalletPage } from './pages';
 import './settings.css';
@@ -114,9 +118,12 @@ export function openSettingsAt(section: SectionId, open: () => void): void {
   open();
 }
 
+/** Every language a setting's name is searched in. */
+const EVERY_LANGUAGE: readonly Lang[] = ['ar', 'en'];
+
 /** Lower case, without Arabic diacritics and tatweel, alef forms as one: what the search compares. */
 export function searchable(text: string): string {
-  return text
+  return joinTwoPartLetters(text)
     .toLowerCase()
     .replace(/[ً-ْـ]/g, '')
     .replace(/[أإآ]/g, 'ا')
@@ -145,12 +152,26 @@ export function SettingsWindow() {
   }
 
   // Decided once: the host does not change under a running window.
-  const [sections] = useState(() => (isTauriHost() ? SECTIONS : SECTIONS.filter((one) => !one.desktopOnly)));
+  const [desktop] = useState(isTauriHost);
+  const [sections] = useState(() => (desktop ? SECTIONS : SECTIONS.filter((one) => !one.desktopOnly)));
   const matches = useMemo(() => {
     const words = searchable(query.trim());
     if (!words) return sections;
-    return sections.filter((section) => [section.title, ...section.words].some((key) => searchable(t(key)).includes(words)));
-  }, [query, t, sections]);
+    // In either language, whichever the interface is in: a person who works
+    // in English and thinks of «القراءة الليلية» found "No setting matches"
+    // (sweep of 2026-12-21, D9).
+    const named = (key: TKey) => EVERY_LANGUAGE.some((lang) => searchable(translate(lang, key)).includes(words));
+    const byName = sections.filter((section) => [section.title, ...section.words].some(named));
+    if (byName.length > 0) return byName;
+    // Then by what a setting offers and what else people call it, from Ask
+    // ZOOD's book, which a test keeps complete: "new windows", a choice of
+    // "Open documents in", found nothing (break-test of 2026-12-31).
+    const has = (label: string) => named(label as TKey) || searchable(label).includes(words);
+    const offers = (entry: SettingEntry) =>
+      has(entry.label) || entry.names.some(has) || (entry.choices ?? []).some((choice) => has(choice.label) || (choice.words ?? []).some(has));
+    const found = new Set(SETTINGS_BOOK.filter((entry) => (desktop || !entry.desktop) && offers(entry)).map((entry) => entry.section));
+    return sections.filter((section) => found.has(section.id));
+  }, [query, sections, desktop]);
 
   // A search that leaves the page on screen out shows the first it finds.
   const current = matches.length > 0 && !matches.some((section) => section.id === chosen) ? matches[0]!.id : chosen;

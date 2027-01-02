@@ -141,4 +141,35 @@ describe('paragraphs of a page', () => {
     const lines = [line('   ', 10, 10, 10), line('نص', Number.NaN, 20, 10), line('نص آخر', 10, 40, 10, 0)];
     expect(paragraphsOf(lines, []).map((p) => p.text)).toEqual(['نص', 'نص آخر']);
   });
+
+  describe('where the text flows, a line its writer ended is a paragraph', () => {
+    /** Left-aligned lines one under another, each as wide as `widths` says. */
+    const under = (texts: [string, number][], direction: 'rtl' | 'ltr' = 'ltr') =>
+      texts.map(([text, width], k) => line(text, direction === 'rtl' ? 500 - width : 60, 100 + k * 18, width, 14, direction));
+    const texts = (lines: TextLineData[], text: string, flowing = true) => paragraphsOf(lines, [block(lines, { text })], flowing).map((p) => p.text);
+
+    it('an address of four lines stays four lines, and one text where the layout is kept', () => {
+      const address = under([['Ahmed Ali', 60], ['King Fahd Road', 96], ['Riyadh 12345', 82], ['Saudi Arabia', 78]]);
+      const said = address.map((l) => l.text).join('\n');
+      expect(texts(address, said)).toEqual(['Ahmed Ali', 'King Fahd Road', 'Riyadh 12345', 'Saudi Arabia']);
+      expect(texts(address, said, false)).toEqual(['Ahmed Ali King Fahd Road Riyadh 12345 Saudi Arabia']);
+    });
+
+    it('telephone numbers stay one under another, also where the core says nothing', () => {
+      const numbers = under([['011 465 7788', 80], ['012 555 0134', 80], ['013 555 0199', 80]]);
+      expect(texts(numbers, '011 465 7788 012 555 0134 013 555 0199')).toHaveLength(3);
+    });
+
+    it('a sentence in a narrow column with free paper beside it is not cut', () => {
+      const small = under([['Everyone who wants to come', 168], ['along writes to the front desk of', 200], ['the main hall before the end of the', 210], ['week.', 30]]);
+      expect(texts(small, small.map((l) => l.text).join('\n'))).toHaveLength(1);
+      const arabic = under([['مساعدة الجميع على مستوى', 150], ['العالم على التمكن من', 125], ['مقابل أمر رائع. أخبرني', 130], ['المزيد. أين أبدأ؟', 95]], 'rtl');
+      expect(texts(arabic, arabic.map((l) => l.text).join('\n'))).toHaveLength(1);
+    });
+
+    it('the lines say nothing where they are not the text the core read', () => {
+      const address = under([['Ahmed Ali', 60], ['King Fahd Road', 96], ['Riyadh 12345', 82]]);
+      expect(texts(address, 'Ahmed\nAli King Fahd Road\nJeddah 12345')).toHaveLength(1);
+    });
+  });
 });

@@ -28,6 +28,7 @@ type Tree = Locale['translations'];
  */
 export const ENGLISH_MISSING: Tree = {
   form: { toggleFillMode: 'Fill Form Fields' },
+  annotation: { widgetEdit: 'Field properties' },
 };
 
 /**

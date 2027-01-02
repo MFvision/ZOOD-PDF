@@ -233,6 +233,108 @@ describe('tables from the core', () => {
     expect(kept.map((l) => l.text)).toEqual(['King Fahd Road 1234']);
   });
 
+  describe('a line that runs through several cells (row H28)', () => {
+    const row = (...texts: string[]) => texts.map((text) => cell(text));
+    const table: ExportTable = {
+      direction: 'rtl', ruled: true, left: 0, top: 0, widths: [100, 100, 100], heights: [40, 20, 20],
+      rows: [row('الروابط الخارجية', '[http://a.sa] [اسم]http://a.sa', '[1] اسم'), row('أس', 'a^2', 'a2'), row('#FF0000', '#FFFF33', '')],
+    };
+    const at = (text: string, y: number, x = 10, width = 280) => line(text, y, { x, width, height: 10 });
+
+    it('is in the table in whatever order the row was read', () => {
+      expect(outsideTables([at('[1] [http://a.sa]', 5), at('اسم الخارجية الروابط [اسم]http://a.sa', 20), at('أس a^2 a2', 45)], [table])).toEqual([]);
+    });
+
+    it('is written when the row says its words only once and the page twice', () => {
+      expect(outsideTables([at('أس a^2 a2', 42), at('a2 أس a^2', 50)], [table]).map((l) => l.text)).toEqual(['a2 أس a^2']);
+    });
+
+    it('is not held by the words of another row', () => {
+      expect(outsideTables([at('a2 أس', 65)], [table]).map((l) => l.text)).toEqual(['a2 أس']);
+    });
+
+    it('is in the table when the page parts its words elsewhere, its letters being the row’s', () => {
+      const code: ExportTable = { ...table, heights: [20], rows: [row("noeditsection''", ",'__x' ,'0' )", '=> array')] };
+      expect(outsideTables([at(",'__x' ,'0' )noeditsection' => array'", 5)], [code])).toEqual([]);
+      // One letter more than the row has, and it is written.
+      const more = at(",'__x' ,'0' )noeditsection' => arrays'", 5);
+      expect(outsideTables([more], [code])).toEqual([more]);
+      // Said once by the row and twice by the page: the second is written.
+      const twice = at(",'__x' ,'0' )noeditsection' => array'", 8);
+      expect(outsideTables([at(",'__x' ,'0' )noeditsection' => array'", 5), twice], [code])).toEqual([twice]);
+    });
+
+    it('is in the table when its row is thinner than its text', () => {
+      const thin: ExportTable = { ...table, heights: [22, 0.6], rows: [row('وظائف', 'lim', 'sup'), row('التحليل', 'log', 'ln')] };
+      expect(outsideTables([line('ln التحليل log', 13, { x: 10, width: 280, height: 13 })], [thin])).toEqual([]);
+      // Its words hang out of the table's foot, and what is not the row's is still written.
+      const under = { x: 10, width: 280, height: 13 };
+      expect(outsideTables([line('ln التحليل log', 18, under)], [thin])).toEqual([]);
+      expect(outsideTables([line('ln التحليل', 24, under), line('ln exp', 18, under)], [thin]).map((l) => l.text)).toEqual(['ln التحليل', 'ln exp']);
+    });
+
+    it('is not a label beside the table that says what a cell level with it says (a chart’s axis)', () => {
+      const bars: ExportTable = { ...table, left: 60, heights: [20, 20, 0.6], rows: [row('12', '-60', ''), row('', '', '7'), row('-60', '', '80')] };
+      const label = (text: string, y: number) => line(text, y, { x: 30, width: 15, height: 10 });
+      const axis = [label('-60', 5), label('7', 25), label('80', 36)];
+      expect(outsideTables(axis, [bars])).toEqual(axis);
+    });
+
+    it('leaves the text beside a table its own words, and the table its row (row H30)', () => {
+      const side: ExportTable = { ...table, left: 200, widths: [60, 60], heights: [20, 20], rows: [row('Total', '500'), row('Paid', '200')] };
+      const part = (text: string, x: number, width: number, y = 5) => line(text, y, { x, width, height: 10 });
+      const cut = [part('Total 500', 20, 60), part('Total', 205, 30), part('500', 265, 20), part('and then what had come', 20, 170, 25), part('Paid', 205, 30, 25), part('200', 265, 20, 25)];
+      expect(outsideTables([part('Total 500 Total 500', 20, 265), part('and then what had come Paid 200', 20, 265, 25)], [side], cut)).toEqual([cut[0], cut[3]]);
+      // What cannot be cut stays as it is.
+      const whole = part('Total 500 Total 500', 20, 265);
+      expect(outsideTables([whole], [side], cut.slice(1))).toEqual([whole]);
+    });
+
+    it('leaves the table its row when the text beside it stands lower (row H33)', () => {
+      const side: ExportTable = { ...table, left: 285, widths: [80, 80], heights: [22.5], rows: [row('Owed', '300')], direction: 'ltr' };
+      const part = (text: string, x: number, y: number, width: number, height: number) => line(text, y, { x, width, height });
+      // Read as one line, in the box of the taller words: the lower ones' middle is past its edge.
+      const whole = part('and the rest is due in March. Owed 300', 45, 5, 350, 14.4);
+      for (const lower of [9, 10.5]) {
+        const cut = [part('and the rest is due in March.', 45, 5 + lower, 129, 10.8), part('Owed', 292, 5, 34, 14.4), part('300', 372, 5, 23, 14.4), part('the next line', 45, 30, 60, 10.8)];
+        expect(outsideTables([whole], [side], cut)).toEqual([cut[0]]);
+      }
+    });
+
+    it('is the row’s when the row above it ends where it stands, and says more (row H33)', () => {
+      const thin: ExportTable = { ...table, heights: [22, 0.6], rows: [row('الجبر', '\\sin', ''), row('ل', 'التحل', '\\log')] };
+      // The box of the line is as thin as its row; its words are parted elsewhere than the cells'.
+      expect(outsideTables([line('التحلل \\log', 22, { x: 10, width: 280, height: 0.6 })], [thin])).toEqual([]);
+    });
+
+    it('is in the table where a cell’s words run out over its edge (row H33)', () => {
+      const wide = { ...cell('a \\quad b'), box: [90, 5, 43, 10] as [number, number, number, number] };
+      const low = { ...cell('last ),'), box: [5, 24, 50, 30] as [number, number, number, number] };
+      const over: ExportTable = { ...table, direction: 'ltr', widths: [80, 20], heights: [20, 20], rows: [[cell('cadratin'), wide], [low, cell('')]] };
+      const whole = line('cadratin a \\quad b', 5, { x: 5, width: 128, height: 10 });
+      const cut = [line('cadratin', 5, { x: 5, width: 40, height: 10 }), line('a \\quad b', 5, { x: 90, width: 43, height: 10 })];
+      const foot = line('),', 44, { x: 5, width: 15, height: 10 });
+      expect(outsideTables([whole, foot], [over], [...cut, foot])).toEqual([]);
+      // Nor is a word the core gave to a cell from beside the table, once.
+      const beside: ExportTable = { ...over, left: 102, rows: [[{ ...cell('),'), box: [56, 5, 18, 10] }, cell('exif')], [cell(''), cell('')]] };
+      const mark = line('),', 5, { x: 56, width: 18, height: 10 });
+      expect(outsideTables([mark], [beside], [mark])).toEqual([]);
+      expect(outsideTables([mark, mark], [beside], [mark])).toEqual([mark]);
+      // What stands there and is not the cell's is still written.
+      const other = line('a \\quad c', 5, { x: 90, width: 43, height: 10 });
+      expect(outsideTables([other], [over], [other])).toEqual([other]);
+    });
+
+    it('gives only what no cell holds, where it can be cut', () => {
+      const whole = at('#FF0000 #FFFF33 #FFFFFF', 65);
+      const cut = [at('#FF0000', 65, 10, 60), at('#FFFF33', 65, 110, 60), at('#FFFFFF', 65, 210, 60), at('#FFFFFF', 300, 210, 60)];
+      expect(outsideTables([whole], [table], cut)).toEqual([cut[2]]);
+      // Pieces that do not say all of it are no use: the line stays whole.
+      expect(outsideTables([whole], [table], cut.slice(0, 2))).toEqual([whole]);
+      expect(outsideTables([whole], [table])).toEqual([whole]);
+    });
+  });
+
   it("knows each cell's box, merges and right to left included, and how its text sits", () => {
     const boxes = cellBoxes({ ...TIMETABLE, rows: [[cell('x', 1, 2), null], ...TIMETABLE.rows.slice(1)] });
     expect(boxes[0]![0]).toEqual({ x: 100, y: 200, width: 200, height: 20 });

@@ -60,6 +60,7 @@ function textOf(block: Block, into: string[]): void {
       for (const row of block.rows) into.push(row.map((cell) => cell.text).join(CELL_GAP));
       break;
     case 'frame':
+    case 'columns':
       for (const inner of block.blocks) textOf(inner, into);
       break;
     default:

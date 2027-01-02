@@ -51,6 +51,36 @@ jobs:
       - name: cargo check for wasm32 (one core, two builds)
         run: cargo check --target wasm32-unknown-unknown -p warraq-core
 
+  # The same engine tests with PDFium painting, as the Mac app has it. The job
+  # above draws with our own reader, as Windows, the browser and the iPhone do:
+  # 61 of 648 failed this way and nobody knew (2027-01-01, L145 in
+  # docs/bugs/BUGS.md). The library is the one pypdfium2 carries for Linux.
+  rust-pdfium:
+    name: rust (PDFium, as on a Mac)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/core
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: The PDFium library
+        run: |
+          # One fixed version: a newer PDFium may paint otherwise on a day nothing changed here.
+          pip install pypdfium2==5.15.2
+          dir=$(python3 -c 'import importlib.util as u; print(u.find_spec("pypdfium2_raw").submodule_search_locations[0])')
+          test -f "$dir/libpdfium.so"
+          echo "PDFIUM_LIB_DIR=$dir" >> "$GITHUB_ENV"
+      - name: cargo test, PDFium painting
+        working-directory: packages/core
+        # One at a time: side by side, PDFium has failed another test each time.
+        run: cargo test --no-fail-fast -p warraq-render -p warraq-core --features warraq-core/pdfium,warraq-render/pdfium -- --test-threads=1
+
   # (b) The JS side: WASM core, lint and tests of every package, the web host
   #     and the browser extension (zip + Chrome --pack-extension validation).
   web:
@@ -82,23 +112,18 @@ jobs:
         run: pnpm -r lint
       - name: Test every package
         run: pnpm -r test
+      # The iPhone app's texts, read from its source: Xcode says nothing about
+      # one with no Arabic, and Macs are the slow part of every run.
+      - name: Every text on the iPhone has its Arabic
+        run: python3 scripts/ios/check-arabic.py
       # vitest does not typecheck and eslint does not either; `build` in the
       # shared UI package is `tsc --noEmit`, and nothing was running it.
       - name: Typecheck the shared packages
         run: pnpm -r --filter './packages/**' build
       - name: Build the web host
         run: pnpm --filter @warraq/web build
-      # Built before the click-through, which loads it into Chrome.
       - name: Build the extension (dist + zip)
         run: pnpm --filter @warraq/extension build
-      # The interface, clicked through in the Google Chrome the runner already
-      # has — the web build, and the extension loaded through DevTools.
-      # Everything the first desktop build shipped broken passed the unit
-      # tests; a tool is not done until a spec in apps/web/e2e proves it.
-      - name: End-to-end click-through
-        run: pnpm --filter @warraq/web e2e
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       # Ask ZOOD's island, bubble, pointer and glow, and its request history:
       # the desktop interface with the host stood in for and the model's
       # replies scripted (apps/web/e2e/ask-*.mjs), in the same Chrome. Built
@@ -131,6 +156,63 @@ jobs:
           name: warraq-web
           path: apps/web/dist
           if-no-files-found: error
+
+  # (b2) The interface, clicked through in the Google Chrome the runner already
+  #      has: the web build, and the extension loaded through DevTools.
+  #      Everything the first desktop build shipped broken passed the unit
+  #      tests; a tool is not done until a spec in apps/web/e2e proves it.
+  #      Four machines take a quarter of the specs each: on one it had grown
+  #      to two hours (2027-01-01).
+  clicks:
+    name: clicks (${{ matrix.part }} of 4)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/core
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+      - name: Build the WASM core
+        run: pnpm build:core
+      - name: Build the web host
+        run: pnpm --filter @warraq/web build
+      - name: Build the extension (dist + zip)
+        run: pnpm --filter @warraq/extension build
+      - name: End-to-end click-through
+        run: pnpm --filter @warraq/web exec playwright test --shard=${{ matrix.part }}/4
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # What a failed click-through leaves: for each failed test, the page as it
+      # stood (Playwright's error-context.md). Without it a failure seen only on
+      # these machines could not be read: one signature test failed four of the
+      # seven builds of 2026-12-21 and left the one line of its error.
+      - name: Keep what the failed click-through saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          retention-days: 7
+          name: warraq-e2e-failures-${{ matrix.part }}
+          path: apps/web/test-results/**/error-context.md
+          if-no-files-found: ignore
 
   # (c) The Arabic corpus gate: every corpus PDF must open and render in
   #     PDFium (Chrome's engine, our reference). A failure blocks the merge.
@@ -246,6 +328,12 @@ jobs:
       - name: cargo test (desktop crate)
         # Dev profile on purpose: the release profile aborts on panic.
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+      # Typing on the phone never reached the PC, and no test on Linux can show
+      # that Windows takes the letters, Enter and the arrow keys: this one
+      # types into a real text box. A minute at most; nothing else is running.
+      - name: typing from the phone reaches a text box (Windows)
+        if: runner.os == 'Windows'
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib typing_enter_and_arrows -- --ignored --nocapture
       - name: tauri build (unsigned)
         run: pnpm --filter @warraq/desktop build
         env:
@@ -272,3 +360,60 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/msi/*.msi
             apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      # A PDF opened the way a person opens one, in the app as this pull
+      # request builds it. The double-click that did not open on the owner's
+      # PC was fixed once and came back with an update
+      # (docs/testing/regressions.md, entries 2 and 3), so every pull request
+      # proves it on both systems, not only a release: closed, running, three
+      # at once, in the background, an Arabic name, and open > change > save >
+      # open again. No continue-on-error. After the upload above, so that a
+      # red check still leaves its installer to try. A few minutes each.
+      - name: open check (PDFs opened from outside, and a save)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app="$(ls -d apps/desktop/src-tauri/target/release/bundle/macos/*.app | head -n 1)"
+          ./scripts/ci/open-check.sh "$app" tests/fixtures/layers/layers.pdf open-check
+      - name: open check (PDFs opened from outside, and a save)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
+      # Every build machine has Microsoft's C++ runtime, a person's PC may not:
+      # the installed app is started with it taken away, and with files of its
+      # libraries' names beside the PDF (row L172). It puts everything back.
+      - name: start without the C++ runtime (the installed app)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          ./scripts/ci/alone-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check/alone
+      - name: keep the open check's log and screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: open-check-${{ matrix.os }}
+          path: open-check/
+          if-no-files-found: ignore
+
+  # (e) The open-a-file checks, tried without the app. The two scripts that
+  #     prove a double-clicked PDF opens (scripts/ci/open-check.ps1 and .sh)
+  #     run at the end of the longest jobs, on Windows and on a Mac. Here
+  #     their own logic runs against a stand-in app, so a mistake in a check
+  #     shows in two minutes, and as the check's own, not as a red build of a
+  #     correct app an hour later: five were found this way on 2026-12-26,
+  #     before the checks' first real run. PowerShell is on GitHub's Ubuntu
+  #     machines already.
+  open-checks:
+    name: open-checks
+    runs-on: ubuntu-latest
+    # The checks wait for an app's lines: one that waits for ever must not
+    # hold a machine for six hours.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Windows and Mac open checks, against a stand-in app
+        run: scripts/ci/dry-run/open-checks.sh

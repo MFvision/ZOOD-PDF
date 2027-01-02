@@ -76,6 +76,7 @@ export function formScope(registry: PluginRegistry): FormScope | null {
 
 interface HistoryScope {
   undo(): void;
+  redo(): void;
   canUndo(): boolean;
   canRedo(): boolean;
 }
@@ -198,6 +199,18 @@ export function watchCommits(onCommit: (name: string, typed?: string) => void): 
   };
   root.addEventListener('focusout', left, true);
   return () => root.removeEventListener('focusout', left, true);
+}
+
+/** The box of the page the cursor is in, when it takes typed text. */
+export function boxTypedInto(): HTMLInputElement | HTMLTextAreaElement | null {
+  const active = shadowRoot()?.activeElement;
+  if (active instanceof HTMLTextAreaElement) return active;
+  return active instanceof HTMLInputElement && TYPED.has(active.type) ? active : null;
+}
+
+/** Whether the field named `name` is being typed into now: the cursor is in its box. */
+export function typingInto(name: string): boolean {
+  return boxTypedInto()?.name === name;
 }
 
 /**

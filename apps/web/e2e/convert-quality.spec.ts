@@ -28,9 +28,10 @@ async function createFromHome(page: Page, name: string): Promise<void> {
   await expect(documentStatus(page)).toContainText(/Page 1 of \d+/, { timeout: 30_000 });
 }
 
-async function exportAs(page: Page, format: string): Promise<Record<string, Uint8Array>> {
+async function exportAs(page: Page, format: string, how?: string): Promise<Record<string, Uint8Array>> {
   await chooseTool(page, 'Export');
   await panel(page).getByRole('radio', { name: format, exact: true }).check();
+  if (how) await panel(page).getByRole('combobox', { name: format.startsWith('Word') ? 'Word' : 'Slides' }).selectOption({ label: how });
   const [download] = await Promise.all([page.waitForEvent('download'), panel(page).getByRole('button', { name: 'Export', exact: true }).click()]);
   const name = download.suggestedFilename();
   const path = `test-results/quality-${name}`;
@@ -149,4 +150,59 @@ test.describe('Fonts and tables survive a conversion', () => {
     expect(second).toMatch(/<v>8235<\/v>/);
     expect(files['xl/worksheets/sheet3.xml']).toBeUndefined();
   });
+
+  for (const choice of ['Keep the layout', 'Text only, flowing']) {
+    test(`a PDF saved from a website to Word, “${choice}”: a heading the browser made bold itself stays bold`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/edit/web-table.pdf', import.meta.url)));
+      const xml = strFromU8((await exportAs(page, 'Word (.docx)', choice))['word/document.xml']!);
+      const bold = (words: string) => new RegExp(`<w:r><w:rPr>((?:(?!</w:rPr>).)*)</w:rPr><w:t[^>]*>${words}</w:t>`).exec(xml)?.[1]?.includes('<w:b/>');
+      expect(['Price', 'السعر', 'الصنف', 'طاولات', '12'].map((words) => [words, bold(words)])).toEqual([
+        ['Price', true], ['السعر', true], ['الصنف', true], ['طاولات', false], ['12', false],
+      ]);
+    });
+  }
+
+  for (const [format, choice, part, schema] of [
+    ['Word (.docx)', 'Keep the layout', 'word/document.xml', WORDPROCESSING],
+    ['Word (.docx)', 'Text only, flowing', 'word/document.xml', WORDPROCESSING],
+    ['PowerPoint (.pptx)', 'Text only', 'ppt/slides/slide1.xml', PRESENTATION],
+  ] as const) {
+    test(`a PDF to ${format}, “${choice}”: a bold, a red and a raised word inside a paragraph stay so, and a table its shades`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, fixture('mixed-looks.pdf'));
+      const files = await exportAs(page, format, choice);
+      for (const [path, bytes] of Object.entries(files)) {
+        if (/\.(xml|rels)$/.test(path)) expect(validate(strFromU8(bytes), schema), path).toEqual([]);
+      }
+      const xml = strFromU8(files[part]!);
+      const word = schema === WORDPROCESSING;
+      /** What the run of exactly these words is set in. */
+      const run = (words: string) => new RegExp(word ? `<w:r><w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>(?:<w:br/>)?<w:t[^>]*>\\s?${words}\\s?</w:t>` : `(<a:rPr (?:(?!</a:rPr>).)*)</a:rPr><a:t>\\s?${words}\\s?</a:t>`).exec(xml)?.[1];
+      const [bold, red] = word ? ['<w:b/>', '<w:color w:val="C00000"/>'] : [' b="1"', '<a:srgbClr val="C00000"/>'];
+      expect(run('heavy words')).toContain(bold);
+      expect(run('leaning words')).not.toContain(bold);
+      expect(run('كلام عريض')).toContain(bold);
+      expect(run('كلام أحمر')).toContain(red);
+      expect(run('2')).toContain(word ? '<w:vertAlign w:val="superscript"/>' : ' baseline="30000"');
+      const table = (word ? /<w:tbl>.*<\/w:tbl>/ : /<a:tbl>.*<\/a:tbl>/).exec(xml)![0];
+      expect(table).toContain(red);
+      // With the page's picture behind the table, the picture has the shades.
+      if (choice !== 'Keep the layout') expect(table).toMatch(word ? /<w:shd w:val="clear" w:color="auto" w:fill="1F4E7[89]"\/>/ : /<a:solidFill><a:srgbClr val="1F4E7[89]"\/><\/a:solidFill><\/a:tcPr>/);
+    });
+
+    test(`a PDF to ${format}, “${choice}”: underlined and crossed-out words keep their line, and a line to write on is none`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, fixture('lined-words.pdf'));
+      const files = await exportAs(page, format, choice);
+      expect(validate(strFromU8(files[part]!), schema)).toEqual([]);
+      const xml = strFromU8(files[part]!);
+      const word = schema === WORDPROCESSING;
+      const run = (words: string) => new RegExp(word ? `<w:r><w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>(?:<w:br/>)?<w:t[^>]*>\\s?${words}` : `(<a:rPr (?:(?!</a:rPr>).)*)</a:rPr><a:t>\\s?${words}`).exec(xml)?.[1] ?? '';
+      const [under, through] = word ? ['<w:u w:val="single"/>', '<w:strike/>'] : [' u="sng"', ' strike="sngStrike"'];
+      for (const words of ['Terms of the visit', 'Thursday noon', 'الخميس ظهرا', '750']) expect(run(words), words).toContain(under);
+      for (const words of ['Friday', 'الجمعة', '900']) expect(run(words), words).toContain(through);
+      for (const words of ['Name: Ahmed', 'Old fee']) expect(run(words), words).not.toContain(under);
+    });
+  }
 });

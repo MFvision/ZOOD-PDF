@@ -3,7 +3,7 @@ use crate::context::Context;
 use crate::device::Device;
 use crate::font::glyph_simulator::GlyphSimulator;
 use crate::font::true_type::{Width, read_encoding, read_widths};
-use crate::font::{Encoding, Glyph, Type3Glyph, UNITS_PER_EM, read_to_unicode};
+use crate::font::{Encoding, Glyph, Type3Glyph, UNITS_PER_EM, read_to_unicode, strip_subset_prefix};
 use crate::interpret::state::TextState;
 use crate::soft_mask::SoftMask;
 use crate::util::RectExt;
@@ -15,7 +15,10 @@ use hayro_syntax::content::TypedIter;
 use hayro_syntax::content::ops::TypedInstruction;
 use hayro_syntax::object::Dict;
 use hayro_syntax::object::Stream;
-use hayro_syntax::object::dict::keys::{CHAR_PROCS, FONT_BBOX, FONT_MATRIX, RESOURCES};
+use hayro_syntax::object::Name;
+use hayro_syntax::object::dict::keys::{
+    BASE_FONT, CHAR_PROCS, FONT_BBOX, FONT_DESC, FONT_MATRIX, FONT_NAME, FONT_WEIGHT, RESOURCES,
+};
 use hayro_syntax::page::Resources;
 use kurbo::{Affine, BezPath, Rect};
 use skrifa::GlyphId;
@@ -33,6 +36,8 @@ pub(crate) struct Type3<'a> {
     font_bbox: Rect,
     matrix: Affine,
     to_unicode: Option<CMap>,
+    name: Option<String>,
+    weight: Option<f32>,
 }
 
 impl<'a> Type3<'a> {
@@ -63,8 +68,17 @@ impl<'a> Type3<'a> {
         };
 
         let to_unicode = read_to_unicode(dict, cmap_resolver);
+        // Not asked for in such a font, and written by Chrome all the same.
+        let descriptor = dict.get::<Dict<'_>>(FONT_DESC).unwrap_or_default();
+        let name = dict
+            .get::<Name<'_>>(BASE_FONT)
+            .or_else(|| descriptor.get::<Name<'_>>(FONT_NAME))
+            .map(|n| strip_subset_prefix(n.as_str()).to_string());
+        let weight = descriptor.get::<f32>(FONT_WEIGHT);
 
         Some(Self {
+            name,
+            weight,
             glyph_simulator: GlyphSimulator::new(),
             encoding,
             font_bbox,
@@ -93,6 +107,18 @@ impl<'a> Type3<'a> {
             _ => self.missing_width,
         };
         (w * self.matrix.as_coeffs()[0] as f32) * UNITS_PER_EM
+    }
+
+    pub(crate) fn postscript_name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    pub(crate) fn object(&self) -> Option<hayro_syntax::object::ObjectIdentifier> {
+        self.dict.obj_id()
+    }
+
+    pub(crate) fn weight(&self) -> Option<f32> {
+        self.weight
     }
 
     pub(crate) fn char_code_to_unicode(&self, char_code: u32) -> Option<BfString> {

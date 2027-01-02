@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { EMPTY_EDIT_STACK } from '../edit/editStack';
 import { appReducer, createInitialState, hasUnsavedEdits, PANE_MAX_WIDTH, warraqOwnsDocument } from './appReducer';
 import type { AppState, DocumentInfo } from './appReducer';
+import { redo, undo } from '../edit/editStack';
 import { MAX_ZOOM, MIN_ZOOM } from './zoom';
 import { combinedFileName, comparisonFileName, extractedFileName, pdfFileName } from './saveFile';
 import { sanitizePreferences } from './preferences';
@@ -22,6 +24,17 @@ function withDocument(): AppState {
 }
 
 describe('appReducer', () => {
+  it('keeps what is said of a file that opens without a password until it is read, whatever is opened or closed', () => {
+    const copy = { made: 'taken' as const, names: ['contract.pdf'] };
+    let state = appReducer(withDocument(), { type: 'OPEN_COPY', copy });
+    state = appReducer(state, { type: 'DOCUMENT_OPENED', document: { ...doc, id: 2 } });
+    state = appReducer(state, { type: 'DOCUMENT_CLOSED' });
+    expect(state.openCopy).toEqual(copy);
+    state = appReducer(state, { type: 'OPEN_COPY_READ' });
+    expect(state.openCopy).toBeNull();
+    expect(appReducer(state, { type: 'OPEN_COPY_READ' })).toBe(state);
+  });
+
   it('opens and closes documents', () => {
     const opened = withDocument();
     expect(opened.view).toBe('viewer');
@@ -108,6 +121,68 @@ describe('appReducer edit state', () => {
     expect(state.edit.busy).toBe(false);
   });
 
+  describe('the chosen block of text', () => {
+    const at = (page: number, paragraphIndex: number) => ({ page, paragraphIndex });
+    /** A document with one block of page 1 chosen. */
+    const chosen = () => appReducer(appReducer(withDocument(), { type: 'EDIT_MODE', active: true }), { type: 'EDIT_CHOOSE', block: at(1, 2) });
+
+    it('is one block or none, and choosing it again changes nothing', () => {
+      const state = chosen();
+      expect(state.edit.chosen).toEqual(at(1, 2));
+      expect(appReducer(state, { type: 'EDIT_CHOOSE', block: at(1, 2) })).toBe(state);
+      expect(appReducer(state, { type: 'EDIT_CHOOSE', block: null }).edit.chosen).toBeNull();
+    });
+
+    it('gives way to its own editor, and is chosen again when that closes', () => {
+      const open = appReducer(chosen(), { type: 'EDIT_OPEN', page: 1, paragraphIndex: 3 });
+      expect(open.edit).toMatchObject({ chosen: null, editing: at(1, 3) });
+      expect(appReducer(open, { type: 'EDIT_CANCEL' }).edit).toMatchObject({ chosen: at(1, 3), editing: null });
+    });
+
+    it('is let go when text is being placed, when Edit is left, and with the document', () => {
+      expect(appReducer(chosen(), { type: 'EDIT_PLACE', placing: true }).edit.chosen).toBeNull();
+      expect(appReducer(chosen(), { type: 'EDIT_MODE', active: false }).edit.chosen).toBeNull();
+      expect(appReducer(chosen(), { type: 'SET_ACTIVE_TOOL', tool: 'organize' }).edit.chosen).toBeNull();
+      expect(appReducer(chosen(), { type: 'DOCUMENT_CLOSED' }).edit.chosen).toBeNull();
+    });
+
+    it('is the block the change says after it, never the old number, which may mean its neighbour now', () => {
+      const moved = appReducer(chosen(), {
+        type: 'EDIT_FILE_CHANGED', page: 1, snapshot: 1, bytes: 10, chosen: { before: at(1, 2), after: at(1, 0) },
+      });
+      expect(moved.edit.chosen).toEqual(at(1, 0));
+      // A picture moved: no block of text is chosen by it.
+      expect(appReducer(chosen(), { type: 'EDIT_FILE_CHANGED', page: 1, snapshot: 1, bytes: 10 }).edit.chosen).toBeNull();
+      const gone = appReducer(chosen(), {
+        type: 'EDIT_FILE_CHANGED', page: 1, snapshot: 1, bytes: 10, chosen: { before: at(1, 2), after: null },
+      });
+      expect(gone.edit.chosen).toBeNull();
+    });
+
+    it('comes back with Undo and Redo: add, move and delete, one step each', () => {
+      const changes = [
+        { before: null, after: at(1, 4) },
+        { before: at(1, 4), after: at(1, 0) },
+        { before: at(1, 0), after: null },
+      ];
+      let state = withDocument();
+      changes.forEach((around, n) => {
+        state = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 1, snapshot: n + 1, bytes: 10, chosen: around });
+      });
+      expect(state.edit.stack.entries).toHaveLength(3);
+      const step = (way: typeof undo) => {
+        const { stack, change } = way(state.edit.stack)!;
+        state = appReducer(state, { type: 'EDIT_STEPPED', stack, page: change.page, fontSubstituted: false, chosen: change.chosen });
+        return state.edit.chosen;
+      };
+      // Undone: the deleted text is back and chosen, then where it was moved from, then not there at all.
+      expect([step(undo), step(undo), step(undo)]).toEqual([at(1, 0), at(1, 4), null]);
+      expect(undo(state.edit.stack)).toBeNull();
+      expect([step(redo), step(redo), step(redo)]).toEqual([at(1, 4), at(1, 0), null]);
+      expect(redo(state.edit.stack)).toBeNull();
+    });
+  });
+
   it('a picture or link change goes on the same stack as text, after it', () => {
     let state = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
     state = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 4, bytes: 10 });
@@ -126,16 +201,36 @@ describe('appReducer edit state', () => {
     expect(appReducer(state, { type: 'EDIT_NOTICE_DISMISSED' }).edit.fontSubstituted).toBe(false);
   });
 
-  it('keeps the undo history through a change that leaves the text alone, not through others', () => {
+  it('keeps the undo history through a change that comes with it, not through one that knows of none', () => {
     const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
     const shape = { pageCount: 3, pageSizes: [[595, 842], [595, 842], [595, 842]] as [number, number][], selection: [] };
-    // An attachment added or removed: the paragraphs are where they were.
-    const attached = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape, keepEditHistory: true });
+    // The app put the change on the history itself.
+    const attached = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape, stack: edited.edit.stack });
     expect(attached.edit.stack.entries).toEqual([kept]);
     expect(attached.edit.revision).toBeGreaterThan(edited.edit.revision);
-    // Pages turned, text recognised, marks drawn: the history names what may have moved.
+    // Undoing past a change the history does not know of would lose that change.
     const reshaped = appReducer(edited, { type: 'DOCUMENT_RESHAPED', ...shape });
     expect(reshaped.edit.stack.entries).toEqual([]);
+  });
+
+  it('steps back over a page change: the pages, the grid and every page’s layer are of the file put back', () => {
+    const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
+    const shape = { pageCount: 2, pageSizes: [[595, 842], [842, 595]] as [number, number][] };
+    const stepped = appReducer({ ...edited, currentPage: 3 }, { type: 'EDIT_STEPPED', stack: EMPTY_EDIT_STACK, page: 0, fontSubstituted: false, shape });
+    expect(stepped.document).toMatchObject(shape);
+    expect(stepped.currentPage).toBe(2);
+    expect(stepped.organize.revision).toBeGreaterThan(edited.organize.revision);
+    expect(stepped.edit.pageRevisions).toEqual({ 0: 1, 1: 2 });
+    expect(hasUnsavedEdits(stepped)).toBe(true);
+  });
+
+  it('keeps the history when the same document changes engines, and does not call a change of history an edit', () => {
+    const edited = appReducer(withDocument(), { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false });
+    const handed = appReducer(edited, { type: 'DOCUMENT_OPENED', document: edited.document!, stack: edited.edit.stack });
+    expect(handed.edit.stack.entries).toEqual([kept]);
+    const cleared = appReducer(handed, { type: 'HISTORY_SET', stack: EMPTY_EDIT_STACK });
+    expect(cleared.edit.stack.entries).toEqual([]);
+    expect(cleared.edit.revision).toBe(handed.edit.revision);
   });
 
   it('takes the name a file was saved under, and keeps its edits', () => {
@@ -225,9 +320,22 @@ describe('placing new text', () => {
     expect(state.edit.adding).toEqual({ page: 2, x: 120, y: 340 });
     expect(state.edit.placing).toBe(false);
     expect(appReducer(state, { type: 'EDIT_CANCEL' }).edit.adding).toBeNull();
-    const drawn = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 1, bytes: 10 });
+    const drawn = appReducer(state, { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 1, bytes: 10, added: state.edit.adding });
     expect(drawn.edit.adding).toBeNull();
     expect(drawn.edit.pageRevisions[2]).toBe(1);
+  });
+
+  it('is not put out by a change asked for before it: the core takes a moment, and the person goes on', () => {
+    const before = { type: 'EDIT_FILE_CHANGED', page: 2, snapshot: 1, bytes: 10, chosen: { before: null, after: { page: 2, paragraphIndex: 4 } } } as const;
+    const placing = appReducer(withDocument(), { type: 'EDIT_PLACE', placing: true });
+    expect(appReducer(placing, before).edit).toMatchObject({ placing: true, chosen: null });
+    expect(appReducer(placing, { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false }).edit.placing).toBe(true);
+    // The line typed before this one is on the page: its own box closed long ago, and the new one stays open.
+    const first = { page: 2, x: 10, y: 10 };
+    const adding = appReducer(placing, { type: 'EDIT_ADD_AT', page: 2, x: 120, y: 340 });
+    expect(appReducer(adding, { ...before, added: first }).edit).toMatchObject({ adding: { page: 2, x: 120, y: 340 }, chosen: null });
+    // Its own line leaves the block chosen.
+    expect(appReducer(adding, { ...before, added: adding.edit.adding }).edit).toMatchObject({ adding: null, chosen: { page: 2, paragraphIndex: 4 } });
   });
 });
 

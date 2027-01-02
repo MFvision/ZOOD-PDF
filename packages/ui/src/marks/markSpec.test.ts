@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { batesSample, DEFAULT_FORM, formOf, formatDate, hasContent, inDigits, pageNumberSample, pagesLabel, parsePages, pdfDate, specOf } from './markSpec';
+import { batesSample, DEFAULT_FORM, formOf, formatDate, hasContent, inDigits, lettersOf, markFont, pageNumberSample, pagesLabel, parsePages, pdfDate, specOf } from './markSpec';
+import type { MarkForm } from './markSpec';
 import en from '../i18n/en.json';
 import ar from '../i18n/ar.json';
 import { interpolate } from '../i18n/messages';
@@ -13,12 +14,18 @@ describe('pages as a person types them', () => {
     expect(parsePages('7-', 9)).toEqual([6, 7, 8]);
     expect(parsePages('-2', 9)).toEqual([0, 1]);
     expect(parsePages('١-٢، ٤', 9)).toEqual([0, 1, 3]);
+    // "2 4" was page 2 alone.
+    expect(parsePages('2 4', 9)).toEqual([1, 3]);
+    expect(parsePages('1 – 3; 8 -', 9)).toEqual([0, 1, 2, 7, 8]);
   });
 
   it('refuses what is not pages of this file', () => {
     expect(parsePages('0', 9)).toBeNull();
     expect(parsePages('3-1', 9)).toBeNull();
     expect(parsePages('10', 9)).toBeNull();
+    expect(parsePages('2 10', 9)).toBeNull();
+    expect(parsePages('8-10', 9)).toBeNull();
+    expect(parsePages('10-', 9)).toBeNull();
     expect(parsePages('a', 9)).toBeNull();
     expect(parsePages(',', 9)).toBeNull();
   });
@@ -111,5 +118,36 @@ describe('what a page-number or Bates mark is shown as', () => {
     expect(batesSample({ prefix: 'WRQ-', start: 41, width: 6 })).toBe('WRQ-000041');
     expect(batesSample({ prefix: 'A', suffix: '-X', start: 7, width: 1 })).toBe('A7-X');
     expect(batesSample({})).toBe('000001');
+  });
+});
+
+describe('the font a mark is drawn in', () => {
+  const context = { fileName: 'عقد الإيجار.pdf', now: NOW };
+  const drawn = (form: Partial<MarkForm>) => markFont({ ...DEFAULT_FORM, font: 'inter', ...form }, context);
+
+  it('is the one chosen while it has every letter', () => {
+    expect(drawn({ watermarkText: 'Draft' })).toBe('inter');
+    expect(drawn({ section: 'band', slots: ['Approved', '', 'Page {page} of {pages}, {date}'] })).toBe('inter');
+    for (const numberFormat of ['plain', 'ofTotal', 'pageOfEnglish', 'roman'] as const) {
+      expect(drawn({ section: 'pageNumber', numberFormat })).toBe('inter');
+    }
+    expect(drawn({ section: 'bates', batesPrefix: 'WRQ-' })).toBe('inter');
+  });
+
+  it('is one that has Arabic where any part of the mark is Arabic', () => {
+    expect(drawn({ watermarkText: 'مسودة' })).toBe('cairo');
+    expect(drawn({ section: 'band', slots: ['', 'معتمد', ''] })).toBe('cairo');
+    // The file's own name, the date's digits, the words of a page number.
+    expect(drawn({ section: 'band', slots: ['{file}', '', ''] })).toBe('cairo');
+    expect(drawn({ section: 'band', slots: ['{date}', '', ''], numerals: 'arabic' })).toBe('cairo');
+    expect(drawn({ section: 'band', slots: ['{page}', '', ''], numerals: 'arabic' })).toBe('cairo');
+    expect(drawn({ section: 'pageNumber', numberFormat: 'pageOfArabic' })).toBe('cairo');
+    expect(drawn({ section: 'bates', batesSuffix: '-أ' })).toBe('cairo');
+  });
+
+  it('is kept as it was chosen in the mark itself, and a picture asks for none', () => {
+    const form: MarkForm = { ...DEFAULT_FORM, font: 'inter', watermarkText: 'مسودة' };
+    expect(specOf(form, context).font).toBe('inter');
+    expect(lettersOf({ ...form, watermarkSource: 'picture' }, context)).toBe('');
   });
 });

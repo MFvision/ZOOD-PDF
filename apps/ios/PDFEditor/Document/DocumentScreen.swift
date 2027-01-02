@@ -34,6 +34,8 @@ final class DocumentScreen {
     /// The "Add to My documents" strip over a file the Library does not
     /// keep: closed, or done, for this document.
     var libraryOfferClosed = false
+    /// The quick options over a file that just arrived: put away.
+    var quickOptionsClosed = false
     var showingProtect = false
     var showingCompare = false
     var showingSignatures = false
@@ -59,6 +61,16 @@ final class DocumentScreen {
     /// How many copies of the screen are up. During a fold the new copy
     /// comes as the old one goes; read aloud stops only once none is left.
     @ObservationIgnored var views = 0
+
+    /// The person is in the middle of something here (a tool open, a sheet
+    /// up, a signature being placed): a shared file must not take its place.
+    var isBusy: Bool {
+        editing || markup || placingSignature != nil || editor?.hasUncommittedInk == true
+            || tools?.redacting == true || tools?.preparing == true || tools?.showingFill == true
+            || showingMarksSheet || pickingPicture || showingPages || showingExport || showingProtect || showingCompare
+            || showingSignatures || showingMarks || showingStamps || showingSignature || showingCrop || showingScanner
+            || assistant != nil || autofill != nil || pendingAutofill != nil
+    }
 
     func appeared() {
         views += 1

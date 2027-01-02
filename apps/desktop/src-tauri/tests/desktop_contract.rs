@@ -386,6 +386,42 @@ fn macos_declares_pdf_documents_and_takes_files_finder_opens() {
     );
 }
 
+/// Windows comes without Microsoft's C++ runtime, and the program asks for it
+/// as it starts: without it ZOOD did not open, and a file of that name beside
+/// a PDF was run in its place (row L172). The app brings it, beside the
+/// program, and Windows is told to look nowhere but there and in its own
+/// folder. That it works is tried on Windows by `scripts/ci/alone-check.ps1`,
+/// which every build that makes an installer runs.
+#[test]
+fn windows_gets_the_cpp_runtime_with_the_app() {
+    let windows = json("tauri.windows.conf.json");
+    let resources = &windows["bundle"]["resources"];
+    assert_eq!(
+        resources["resources/windows/runtime/*.dll"],
+        serde_json::json!(""),
+        "the C++ runtime is no longer put beside the program"
+    );
+    let build = std::fs::read_to_string(manifest().join("build.rs")).expect("build.rs");
+    for part in [
+        "msvcp140.dll",
+        "msvcp140_1.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "rustc-link-arg-bins=/DEPENDENTLOADFLAG:0xA00",
+    ] {
+        assert!(build.contains(part), "build.rs no longer has {part}");
+    }
+    for workflow in ["ci.yml", "desktop-release.yml", "desktop-windows.yml"] {
+        let text =
+            std::fs::read_to_string(manifest().join("../../../.github/workflows").join(workflow))
+                .expect(workflow);
+        assert!(
+            text.contains("scripts/ci/alone-check.ps1"),
+            "{workflow} no longer tries the app without the C++ runtime"
+        );
+    }
+}
+
 /// Windows: a .pdf is associated with the app, under the file class whose
 /// icon the installer hook replaces with the document icon it installs.
 #[test]
@@ -398,18 +434,15 @@ fn windows_gives_pdf_files_the_document_icon() {
 
     // The Windows file replaces the resources list as a whole: PDFium's
     // notices must stay in it beside the icon.
-    let resources: Vec<&str> = bundle["resources"]
-        .as_array()
-        .expect("resources")
-        .iter()
-        .filter_map(|r| r.as_str())
-        .collect();
+    let resources = bundle["resources"].as_object().expect("resources");
     for needed in [
         "resources/pdfium/LICENSE",
         "resources/windows/pdf-document.ico",
     ] {
-        assert!(
-            resources.contains(&needed),
+        // Under the same path as in the tree: the hooks name it there.
+        assert_eq!(
+            resources.get(needed).and_then(|to| to.as_str()),
+            Some(needed),
             "tauri.windows.conf.json no longer bundles {needed}"
         );
     }
@@ -426,6 +459,36 @@ fn windows_gives_pdf_files_the_document_icon() {
             "Software\\Classes\\{class}\\DefaultIcon\" \"\" \"$INSTDIR\\resources\\windows\\pdf-document.ico\""
         )),
         "the installer hook must set {class}'s icon to the installed document icon"
+    );
+}
+
+/// Tauri 2.11's installer registers the open command with the program's path
+/// bare, `C:\...\Local\ZOOD PDF\warraq-desktop.exe "%1"`. Windows tries such
+/// a path word by word, so a program called `ZOOD.exe` in the folder above
+/// would be started for every PDF instead of the app. The hook that runs
+/// after Tauri's own lines writes the command again, with quotes.
+#[test]
+fn windows_opens_pdf_files_with_the_programs_path_in_quotes() {
+    let bundle = &json("tauri.windows.conf.json")["bundle"];
+    let class = bundle["fileAssociations"][0]["name"]
+        .as_str()
+        .expect("file class name");
+    let program = json("tauri.conf.json")["mainBinaryName"]
+        .as_str()
+        .expect("mainBinaryName")
+        .to_owned();
+    let hooks = repo_file("apps/desktop/src-tauri/windows/hooks.nsh");
+    let after = hooks
+        .split_once("!macro NSIS_HOOK_POSTINSTALL")
+        .and_then(|(_, rest)| rest.split_once("!macroend"))
+        .expect("the hook after the installation")
+        .0;
+    let wanted = format!(
+        r#"WriteRegStr SHCTX "Software\Classes\{class}\shell\open\command" "" '"$INSTDIR\{program}.exe" "%1"'"#
+    );
+    assert!(
+        after.lines().any(|line| line.trim() == wanted),
+        "the installer hook must write the open command with quotes: {wanted}"
     );
 }
 
@@ -520,6 +583,47 @@ fn the_drop_windows_convert_positions_in_one_place_only() {
             );
         }
     }
+    // The windows placed on a screen by themselves (2026-12-21): the bubble
+    // and a new document window wholly, Ask ZOOD's island and glow for their
+    // places (the island's height is its page's to set, in its own points).
+    for (file, banned) in [
+        (
+            "presence.rs",
+            &[
+                "PhysicalPosition::new",
+                "LogicalPosition::new",
+                "PhysicalSize::new",
+                "LogicalSize::new",
+                "scale_factor()",
+            ][..],
+        ),
+        (
+            "doc_window.rs",
+            &[
+                "PhysicalPosition::new",
+                "LogicalPosition::new",
+                "scale_factor()",
+            ][..],
+        ),
+        (
+            "ask/mod.rs",
+            &[
+                "PhysicalPosition::new",
+                "LogicalPosition::new",
+                "PhysicalSize::new",
+            ][..],
+        ),
+        ("ring.rs", &["LogicalSize::new"][..]),
+    ] {
+        let source = repo_file(&format!("apps/desktop/src-tauri/src/{file}"));
+        for own in banned {
+            assert!(
+                !source.contains(own),
+                "{file} places a window with `{own}` itself: with screens of two scales it \
+                 lands in the wrong place; use src/geometry.rs"
+            );
+        }
+    }
     // Each drag position a window is told about comes from the one function.
     let lib = repo_file("apps/desktop/src-tauri/src/lib.rs");
     assert_eq!(
@@ -538,5 +642,260 @@ fn the_drop_windows_convert_positions_in_one_place_only() {
             repo_file(&format!("apps/desktop/src-tauri/src/{file}")).contains(field),
             "{file} no longer sends the scale with a position"
         );
+    }
+}
+
+/// A quick tool that asks shows the document in its window
+/// (`packages/ui/src/quick/QuickPages.tsx`), and that window opens with room
+/// for its pages. The host keeps a list of its own: a tool that starts to ask
+/// and is not on it would show its pages in the small window.
+#[test]
+fn the_quick_tools_that_show_a_document_open_the_larger_window() {
+    let plan = repo_file("packages/ui/src/quick/plan.ts");
+    let asking: Vec<&str> = plan
+        .lines()
+        .filter(|line| line.contains("mode: 'ask'"))
+        .filter_map(|line| line.split("id: '").nth(1)?.split('\'').next())
+        .collect();
+    assert!(
+        !asking.is_empty(),
+        "plan.ts no longer says which quick tools ask"
+    );
+    assert_eq!(asking, warraq_desktop_lib::quick::PAGE_TOOLS);
+}
+
+/// macOS: the bundle says it opens PDFs, in words the bundler pinned here
+/// understands. Without the document type Finder never offers the app for a
+/// PDF.
+#[test]
+fn the_mac_bundle_offers_itself_for_pdf_files() {
+    let mac = json("tauri.macos.conf.json");
+    let associations = mac["bundle"]["fileAssociations"].clone();
+    // The bundler's own reading of it: an unknown key is an error there too.
+    let read: Vec<tauri::utils::config::FileAssociation> =
+        serde_json::from_value(associations).expect("fileAssociations as the bundler reads them");
+    let pdf = read
+        .iter()
+        .find(|one| one.ext.iter().any(|ext| ext.0 == "pdf"))
+        .expect("an association for pdf");
+    assert_eq!(
+        pdf.content_types.as_deref(),
+        Some(&["com.adobe.pdf".to_string()][..]),
+        "the system's own type for PDFs"
+    );
+    assert_eq!(pdf.role, tauri::utils::config::BundleTypeRole::Editor);
+    // As 0.4.45 shipped it. The app the person chose for PDFs (Get Info,
+    // "Change All") stays their choice at any rank; "Owner" would claim the
+    // type itself, which is Apple's.
+    assert_eq!(
+        pdf.rank,
+        tauri::utils::config::HandlerRank::Default,
+        "the rank the released app declares"
+    );
+    // No type of its own is declared: PDF is the system's.
+    assert!(pdf.exported_type.is_none());
+}
+
+/// A file opened from outside reaches the open queue on both systems, and
+/// the checks that prove it on real machines stay wired and stay strict
+/// (`docs/testing/regressions.md`, entries 2 and 3).
+#[test]
+fn files_opened_from_outside_are_heard_and_checked_on_real_machines() {
+    let lib = repo_file("apps/desktop/src-tauri/src/lib.rs");
+    // macOS names a double-clicked file in this event, never in the arguments.
+    assert!(
+        lib.contains("tauri::RunEvent::Opened { urls }")
+            && lib.contains("opened_from_finder(app, urls)"),
+        "lib.rs no longer listens for the files macOS asks the app to open"
+    );
+    // Before setup the files only wait; setup lets them be read and shows
+    // the editor for them.
+    assert!(
+        lib.contains("if !EARLY.is_ready() {") && lib.contains("queue.waiting_paths()"),
+        "files macOS names before setup has run would be lost"
+    );
+    // On Windows the other starts of several PDFs chosen together wait too,
+    // and the main window has one maker: two were made (L176, 2027-01-01).
+    assert!(
+        lib.contains("= EARLY.keep((args, cwd)) else {")
+            && lib.contains("in EARLY.ready() {")
+            && lib.contains("let turn = starting::turn();")
+            && lib.contains("turn.over();"),
+        "a start that comes while this one is starting would make a window of its own"
+    );
+    let quick = repo_file("apps/desktop/src-tauri/src/quick.rs");
+    assert!(quick.contains("MAKING.once("));
+    // A background launch with a file shows the editor.
+    assert!(lib.contains("open_queue::editor_at_start(hidden, waiting.len())"));
+
+    // The words the checks wait for are the words the app says.
+    let context = repo_file("packages/ui/src/state/AppContext.tsx");
+    let check = repo_file("packages/ui/src/state/openSaveCheck.ts");
+    assert!(context.contains("uiLog(`outside: ${request.name} opened in front`)"));
+    assert!(check.contains("uiLog(`selfcheck open-save: ${words}`)"));
+    assert!(check.contains("say('passed')") && check.contains("say(`failed "));
+    assert!(lib.contains("strip_prefix(\"open-save:\")"));
+    for script in ["scripts/ci/open-check.ps1", "scripts/ci/open-check.sh"] {
+        let source = repo_file(script);
+        for said in [
+            "ui: outside: $1 opened in front",
+            "ui: selfcheck open-save: passed",
+            "WARRAQ_DEBUG_LOG",
+            "open-save:",
+        ] {
+            // PowerShell names the file `$name` where the shell says `$1`.
+            let said = if script.ends_with(".ps1") {
+                said.replace("$1", "$name")
+            } else {
+                said.to_string()
+            };
+            assert!(
+                source.contains(&said),
+                "{script} no longer waits for `{said}`"
+            );
+        }
+    }
+    let windows = repo_file("scripts/ci/open-check.ps1");
+    assert!(
+        windows.contains("$FileClass = 'ZoodPDF.Document'"),
+        "the check opens files through the class the installer registers"
+    );
+    assert_eq!(
+        json("tauri.windows.conf.json")["bundle"]["fileAssociations"][0]["name"],
+        "ZoodPDF.Document"
+    );
+
+    // The host's own lines, and the viewer's. The two checks were written
+    // beside another version of this host and joined to this one unread:
+    // the Mac one waited for "opened by the system", which this host says
+    // as "finder opened", and both waited for the saved file to be "opened
+    // in front", which is only said of a file that came from outside. Each
+    // would have failed a correct app on its first run (found on
+    // 2026-12-26 by running both against a stand-in that says these lines).
+    let mac = repo_file("scripts/ci/open-check.sh");
+    let viewer = repo_file("packages/ui/src/embed/EmbedViewer.tsx");
+    for (said, by_host, waited_for, by) in [
+        (
+            "command line files = {startup:?}",
+            &lib,
+            "'command line files = ['",
+            &windows,
+        ),
+        (
+            "second launch files = {files:?}",
+            &lib,
+            "'second launch files = ['",
+            &windows,
+        ),
+        (
+            "finder opened = {files:?}",
+            &lib,
+            "\"finder opened = [\"",
+            &mac,
+        ),
+    ] {
+        assert!(by_host.contains(said), "the host no longer says `{said}`");
+        assert!(
+            by.contains(waited_for),
+            "a check no longer waits for {waited_for}"
+        );
+    }
+    assert!(viewer.contains("uiLog(`embedpdf opened ${currentName}`)"));
+    for (script, source) in [("open-check.ps1", &windows), ("open-check.sh", &mac)] {
+        for drawn in [
+            "ui: embedpdf opened first report",
+            "ui: embedpdf opened saved by the check",
+        ] {
+            assert!(
+                source.contains(drawn),
+                "{script} no longer waits for `{drawn}`"
+            );
+        }
+        assert!(
+            !source.contains("'saved by the check.pdf')"),
+            "{script} waits for the saved file to be opened in front, which the app says only \
+             of a file from outside"
+        );
+    }
+    // The Mac check asks the bundle for the rank the configuration declares.
+    let rank = json("tauri.macos.conf.json")["bundle"]["fileAssociations"][0]["rank"]
+        .as_str()
+        .expect("a rank")
+        .to_string();
+    assert!(
+        mac.contains(&format!("'\"LSHandlerRank\" *: *\"{rank}\"'")),
+        "open-check.sh no longer looks for the rank tauri.macos.conf.json declares ({rank})"
+    );
+    // The installer (Tauri's own template) registers the program without
+    // quotes, in a folder named after the product, and the name has a space
+    // in it: read up to the first space, the program was `...\Local\ZOOD`,
+    // and every step after it watched for a program that is not there.
+    assert!(json("tauri.conf.json")["productName"]
+        .as_str()
+        .is_some_and(|name| name.contains(' ')));
+    assert!(
+        windows.contains(r"if ($command -match '^(.+?\.exe)(?=\s|$)') { return $Matches[1] }")
+            && windows.contains("$exe = ProgramOf $command"),
+        "open-check.ps1 no longer reads whole a program registered without quotes"
+    );
+    // The dry run of both checks on Linux (scripts/ci/dry-run) is worth its
+    // name only while its stand-in app says what the app says, and while
+    // every pull request runs it.
+    let stand_in = repo_file("scripts/ci/dry-run/stand-in-app.sh");
+    for said in [
+        "command line files = ",
+        "second launch files = ",
+        "finder opened = ",
+        "ui: outside: $name opened in front",
+        "ui: embedpdf opened $name",
+        "ui: selfcheck open-save: passed",
+    ] {
+        assert!(
+            stand_in.contains(said),
+            "the stand-in app no longer says `{said}`"
+        );
+    }
+    assert!(
+        repo_file(".github/workflows/ci.yml").contains("run: scripts/ci/dry-run/open-checks.sh"),
+        "ci.yml no longer tries the open checks against the stand-in app"
+    );
+
+    // Wired where an installer is built, and never allowed to fail quietly.
+    // Every pull request builds one (ci.yml): the double-click that did not
+    // open was fixed once and came back with an update.
+    for (workflow, scripts) in [
+        (
+            ".github/workflows/ci.yml",
+            &["./scripts/ci/open-check.ps1", "./scripts/ci/open-check.sh"][..],
+        ),
+        (
+            ".github/workflows/desktop-release.yml",
+            &["./scripts/ci/open-check.ps1", "./scripts/ci/open-check.sh"][..],
+        ),
+        (
+            ".github/workflows/desktop-windows.yml",
+            &["./scripts/ci/open-check.ps1"][..],
+        ),
+    ] {
+        let source = repo_file(workflow);
+        for script in scripts {
+            let at = source
+                .find(script)
+                .unwrap_or_else(|| panic!("{workflow} no longer runs {script}"));
+            // The step it is in: from its `- name:` to the line that runs it.
+            let step = &source[source[..at].rfind("      - name:").expect("a step")..at];
+            assert!(
+                !step.contains("continue-on-error"),
+                "{workflow}: the step that runs {script} may not carry on after a failure"
+            );
+            // A GitHub machine comes with Edge chosen for .pdf, so without
+            // this only "Open with" is tried and never the double-click, the
+            // one thing the owner reported (2026-12-31).
+            let line = source[at..].lines().next().unwrap_or_default();
+            assert!(
+                !script.ends_with(".ps1") || line.contains("-TakeBackChoice"),
+                "{workflow}: the Windows check no longer tries a real double-click"
+            );
+        }
     }
 }

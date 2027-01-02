@@ -29,6 +29,8 @@ struct SettingsView: View {
                 // The scanner's own settings (part C): the colour mode and
                 // the OCR languages this device supports.
                 ScanSettingsSection()
+                // The notification for files shared to ZOOD PDF.
+                ArrivalSettingsSection()
                 // On-device AI, the form profile and read aloud (part F).
                 AISettingsSection()
                 ReadAloudSettingsSection()

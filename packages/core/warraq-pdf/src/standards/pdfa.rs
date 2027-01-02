@@ -816,7 +816,7 @@ fn validate(pdf: &PdfDocument, level: Level, scan: &Scan) -> Findings {
                 continue;
             }
             if subtype != b"Popup" {
-                match annot.get(b"F").ok().and_then(|f| f.as_i64().ok()) {
+                match crate::marked::annotation_flags(doc, annot) {
                     None => fail("annotationFlags", label.clone(), Some(index), annot_id),
                     Some(f) if f & 4 == 0 || f & (1 | 2 | 32 | 256) != 0 => {
                         fail("annotationFlags", label.clone(), Some(index), annot_id)
@@ -1367,11 +1367,22 @@ impl PdfDocument {
         let level = options.level;
         let mut report = Conversion::default();
         let mut copy = self.detached_copy();
+        // The standard allows no protection. Told with the rest, first: the
+        // copy of a file that asks for a password opened without one, and
+        // nothing said so.
+        if self.was_encrypted {
+            report.changes.push(("protection", String::new()));
+        }
         copy.was_encrypted = false;
         copy.sealer = None;
         for key in [b"Encrypt".as_slice(), b"Prev", b"XRefStm"] {
             copy.doc.trailer.remove(key);
         }
+
+        // Before the fonts are looked at, and the scripts a field shows its
+        // value by are gone. PDF/A-1 has no blending: a highlight drawn there
+        // would hide its words, and is taken out instead.
+        let drawn = copy.draw_bare_marks_in(None, !level.one(), &|_| true)?;
 
         remove_actions(&mut copy, level, &mut report);
         copy.fix_forms(&mut report);
@@ -1438,7 +1449,7 @@ impl PdfDocument {
             copy.downgrade_icc_profiles(&mut report);
         }
         copy.set_output_intent(level, &mut report);
-        copy.fix_annotations(level, &mut report);
+        copy.fix_annotations(level, drawn, &mut report);
         copy.fix_graphics_states();
         copy.write_metadata(level, options, &mut report)?;
 
@@ -2394,9 +2405,10 @@ impl PdfDocument {
         }
     }
 
-    fn fix_annotations(&mut self, level: Level, report: &mut Conversion) {
+    /// `bare` were given a picture before this (`draw_bare_marks_in`).
+    fn fix_annotations(&mut self, level: Level, bare: usize, report: &mut Conversion) {
         let mut removed = 0usize;
-        let mut drawn = 0usize;
+        let mut drawn = bare;
         for page in self.pages.clone() {
             let annots: Vec<(Option<ObjectId>, Dictionary)> = self
                 .page_annotations(page)
@@ -2413,11 +2425,7 @@ impl PdfDocument {
                     KNOWN_ANNOTATIONS.contains(&subtype.as_slice())
                         && !matches!(subtype.as_slice(), b"3D" | b"Sound" | b"Screen" | b"Movie")
                 };
-                let flags = annot
-                    .get(b"F")
-                    .ok()
-                    .and_then(|f| f.as_i64().ok())
-                    .unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, &annot).unwrap_or(0);
                 // Hidden ones show nothing: gone rather than shown.
                 let hidden = flags & (1 | 2 | 32) != 0;
                 if !allowed || (hidden && subtype != b"Popup") {
@@ -2466,7 +2474,7 @@ impl PdfDocument {
                             }
                             d.set("AP", Object::Dictionary(ap2));
                         } else if needs {
-                            match self.draw_appearance(&d, level) {
+                            match self.empty_picture(&d) {
                                 Some(stream) => {
                                     d.set("AP", Object::Dictionary(dictionary! { "N" => stream }));
                                     drawn += 1;
@@ -2479,7 +2487,7 @@ impl PdfDocument {
                             }
                         }
                     }
-                    None if needs => match self.draw_appearance(&d, level) {
+                    None if needs => match self.empty_picture(&d) {
                         Some(stream) => {
                             d.set("AP", Object::Dictionary(dictionary! { "N" => stream }));
                             drawn += 1;
@@ -2510,213 +2518,20 @@ impl PdfDocument {
         }
     }
 
-    /// An appearance for an annotation that has none, drawn from what it
-    /// says it is: its rectangle, colour, border and geometry.
-    fn draw_appearance(&mut self, annot: &Dictionary, level: Level) -> Option<ObjectId> {
-        let rect = self.rect(annot.get(b"Rect").ok())?;
-        let subtype = name(annot.get(b"Subtype").ok())?.to_vec();
-        let nums = |key: &[u8]| -> Vec<f32> {
-            annot
-                .get(key)
-                .ok()
-                .map(|o| resolve(&self.doc, o))
-                .and_then(|o| o.as_array().ok())
-                .map(|a| a.iter().filter_map(|n| n.as_float().ok()).collect())
-                .unwrap_or_default()
-        };
-        let colour = |values: &[f32], stroke: bool| -> String {
-            let v: Vec<String> = values.iter().map(|x| format!("{x:.3}")).collect();
-            match values.len() {
-                1 => format!("{} {}", v[0], if stroke { "G" } else { "g" }),
-                3 => format!("{} {}", v.join(" "), if stroke { "RG" } else { "rg" }),
-                4 => format!("{} {}", v.join(" "), if stroke { "K" } else { "k" }),
-                _ => String::new(),
-            }
-        };
-        let c = nums(b"C");
-        let ic = nums(b"IC");
-        let width = dict_of(&self.doc, annot.get(b"BS").ok())
-            .and_then(|bs| bs.get(b"W").ok())
-            .and_then(|w| w.as_float().ok())
-            .or_else(|| nums(b"Border").get(2).copied())
-            .unwrap_or(1.0)
-            .max(0.0);
-        let stroke = if c.is_empty() {
-            "0 G".to_string()
-        } else {
-            colour(&c, true)
-        };
-        let [x0, y0, x1, y1] = rect;
-        let h = width / 2.0;
-        let mut ops = format!("q {width:.3} w {stroke} ");
-        let mut resources = Dictionary::new();
-        match subtype.as_slice() {
-            b"Square" => {
-                if !ic.is_empty() {
-                    ops.push_str(&format!("{} ", colour(&ic, false)));
-                }
-                ops.push_str(&format!(
-                    "{:.3} {:.3} {:.3} {:.3} re {}",
-                    x0 + h,
-                    y0 + h,
-                    (x1 - x0 - width).max(0.0),
-                    (y1 - y0 - width).max(0.0),
-                    if ic.is_empty() { "S" } else { "B" }
-                ));
-            }
-            b"Circle" => {
-                if !ic.is_empty() {
-                    ops.push_str(&format!("{} ", colour(&ic, false)));
-                }
-                let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-                let (rx, ry) = (
-                    ((x1 - x0) / 2.0 - h).max(0.0),
-                    ((y1 - y0) / 2.0 - h).max(0.0),
-                );
-                let k = 0.552_284_8;
-                ops.push_str(&format!(
-                    "{:.3} {:.3} m {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} c {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} c {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} c {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} c {}",
-                    cx + rx, cy,
-                    cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry,
-                    cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy,
-                    cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry,
-                    cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy,
-                    if ic.is_empty() { "S" } else { "B" }
-                ));
-            }
-            b"Line" => {
-                let l = nums(b"L");
-                if l.len() != 4 {
-                    return None;
-                }
-                ops.push_str(&format!(
-                    "{:.3} {:.3} m {:.3} {:.3} l S",
-                    l[0], l[1], l[2], l[3]
-                ));
-            }
-            b"Ink" => {
-                let lists = annot
-                    .get(b"InkList")
-                    .ok()
-                    .map(|o| resolve(&self.doc, o))
-                    .and_then(|o| o.as_array().ok())?
-                    .clone();
-                ops.push_str("1 J 1 j ");
-                for list in lists {
-                    let pts: Vec<f32> = resolve(&self.doc, &list)
-                        .as_array()
-                        .ok()?
-                        .iter()
-                        .filter_map(|n| n.as_float().ok())
-                        .collect();
-                    for (k, p) in pts.chunks(2).enumerate() {
-                        if let [x, y] = p {
-                            ops.push_str(&format!(
-                                "{x:.3} {y:.3} {} ",
-                                if k == 0 { "m" } else { "l" }
-                            ));
-                        }
-                    }
-                    ops.push_str("S ");
-                }
-            }
-            b"Polygon" | b"PolyLine" => {
-                let v = nums(b"Vertices");
-                if v.len() < 4 {
-                    return None;
-                }
-                for (k, p) in v.chunks(2).enumerate() {
-                    if let [x, y] = p {
-                        ops.push_str(&format!(
-                            "{x:.3} {y:.3} {} ",
-                            if k == 0 { "m" } else { "l" }
-                        ));
-                    }
-                }
-                ops.push_str(if subtype == b"Polygon" { "h S" } else { "S" });
-            }
-            b"Underline" | b"StrikeOut" | b"Highlight" | b"Squiggly" => {
-                let q = nums(b"QuadPoints");
-                if q.len() < 8 {
-                    return None;
-                }
-                if subtype == b"Highlight" {
-                    // PDF/A-1 has no blending: a highlight would hide its text.
-                    if level.one() {
-                        return None;
-                    }
-                    let gs = self
-                        .doc
-                        .add_object(dictionary! { "Type" => "ExtGState", "BM" => "Multiply" });
-                    resources.set("ExtGState", dictionary! { "G0" => gs });
-                    let fill = if c.is_empty() {
-                        "1 1 0 rg".to_string()
-                    } else {
-                        colour(&c, false)
-                    };
-                    ops.push_str(&format!("/G0 gs {fill} "));
-                }
-                for quad in q.chunks(8) {
-                    if quad.len() < 8 {
-                        break;
-                    }
-                    let xs = [quad[0], quad[2], quad[4], quad[6]];
-                    let ys = [quad[1], quad[3], quad[5], quad[7]];
-                    let (qx0, qx1) = (
-                        xs.iter().cloned().fold(f32::MAX, f32::min),
-                        xs.iter().cloned().fold(f32::MIN, f32::max),
-                    );
-                    let (qy0, qy1) = (
-                        ys.iter().cloned().fold(f32::MAX, f32::min),
-                        ys.iter().cloned().fold(f32::MIN, f32::max),
-                    );
-                    match subtype.as_slice() {
-                        b"Highlight" => ops.push_str(&format!(
-                            "{qx0:.3} {qy0:.3} {:.3} {:.3} re f ",
-                            qx1 - qx0,
-                            qy1 - qy0
-                        )),
-                        b"StrikeOut" => {
-                            let y = (qy0 + qy1) / 2.0;
-                            ops.push_str(&format!("{qx0:.3} {y:.3} m {qx1:.3} {y:.3} l S "));
-                        }
-                        _ => {
-                            let y = qy0 + (qy1 - qy0) * 0.08;
-                            ops.push_str(&format!("{qx0:.3} {y:.3} m {qx1:.3} {y:.3} l S "));
-                        }
-                    }
-                }
-            }
-            b"Text" => {
-                // A note: a small page of paper at the top of its box.
-                let size = 18.0f32.min(x1 - x0).min(y1 - y0).max(4.0);
-                let fill = if c.is_empty() {
-                    "1 0.85 0.2 rg".to_string()
-                } else {
-                    colour(&c, false)
-                };
-                let top = y1;
-                ops = format!(
-                    "q 0.6 w 0.25 G {fill} {x0:.3} {:.3} {size:.3} {size:.3} re B {:.3} {:.3} m {:.3} {:.3} l {:.3} {:.3} m {:.3} {:.3} l {:.3} {:.3} m {:.3} {:.3} l S",
-                    top - size,
-                    x0 + size * 0.2, top - size * 0.3, x0 + size * 0.8, top - size * 0.3,
-                    x0 + size * 0.2, top - size * 0.5, x0 + size * 0.8, top - size * 0.5,
-                    x0 + size * 0.2, top - size * 0.7, x0 + size * 0.6, top - size * 0.7,
-                );
-            }
-            // A field with no appearance shows nothing in most readers.
-            b"Widget" => ops = "q".into(),
-            _ => return None,
+    /// An empty picture, for a field with nothing to show.
+    fn empty_picture(&mut self, annot: &Dictionary) -> Option<ObjectId> {
+        if name(annot.get(b"Subtype").ok()) != Some(b"Widget") {
+            return None;
         }
-        ops.push_str(" Q");
+        let bbox = self.rect(annot.get(b"Rect").ok())?;
         let stream = Stream::new(
             dictionary! {
                 "Type" => "XObject",
                 "Subtype" => "Form",
-                "BBox" => vec![x0.into(), y0.into(), x1.into(), y1.into()],
-                "Resources" => resources,
+                "BBox" => bbox.map(Object::from).to_vec(),
+                "Resources" => Dictionary::new(),
             },
-            ops.into_bytes(),
+            b"q Q".to_vec(),
         );
         Some(self.doc.add_object(stream))
     }
@@ -3099,6 +2914,21 @@ mod tests {
         let out = doc.to_pdfa(&options(Level::A2b)).unwrap();
         assert!(out.findings.passed(), "{:#?}", out.findings.items);
         assert!(PdfDocument::open(out.bytes, None).is_ok());
+        // The standard allows no protection. It is told with everything else
+        // that was changed: the copy opened without its password in silence.
+        assert!(out.changes.contains(&("protection", String::new())));
+        // A file whose limits are all it had loses those too.
+        let limited = PdfDocument::open(
+            corpus("generated/variant-encrypted-aes256-owner-only.pdf"),
+            None,
+        )
+        .unwrap();
+        let out = limited.to_pdfa(&options(Level::A2b)).unwrap();
+        assert!(out.changes.contains(&("protection", String::new())));
+        let plain =
+            PdfDocument::open(corpus("generated/chrome-cairo-mixed-invoice.pdf"), None).unwrap();
+        let out = plain.to_pdfa(&options(Level::A2b)).unwrap();
+        assert!(!out.changes.iter().any(|(kind, _)| *kind == "protection"));
     }
 
     /// Every Arabic file in the corpus, at every level: converted, read

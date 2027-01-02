@@ -252,7 +252,7 @@ export function OrganizePanel() {
         </p>
       )}
       {locked && (
-        <form
+        <form noValidate
           className="combine-unlock"
           onSubmit={(event) => {
             event.preventDefault();

@@ -1,8 +1,17 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { EMBED_PATCHES, HARD_CODED_STRINGS, isEmbedBundle, patchEmbed } from '../../../vite/embedPatches';
+import {
+  EMBED_PATCHES,
+  ENGINE_PATCHES,
+  HARD_CODED_STRINGS,
+  isEmbedBundle,
+  isEngineWorker,
+  patchEmbed,
+  patchEngine,
+} from '../../../vite/embedPatches';
 import { arabic, arabicBeyondEnglish, arabicHardCoded, arabicTranslations } from './ar';
 import { englishTranslations } from './en';
 
@@ -66,16 +75,19 @@ describe("EmbedPDF's Arabic locale", () => {
   });
 });
 
-/** EmbedPDF's viewer bundle as installed: `@embedpdf/snippet`, a dependency of its React wrapper. */
-function installedBundle(): { path: string; code: string } {
+/** A chunk of EmbedPDF's viewer as installed: `@embedpdf/snippet`, a dependency of its React wrapper. */
+function installedChunk(is: (path: string) => boolean): { path: string; code: string } {
   const require = createRequire(import.meta.url);
   const wrapper = createRequire(require.resolve('@embedpdf/react-pdf-viewer'));
   const dist = dirname(wrapper.resolve('@embedpdf/snippet'));
-  const name = readdirSync(dist).find((file) => isEmbedBundle(join(dist, file)));
-  if (!name) throw new Error(`no viewer bundle in ${dist}`);
+  const name = readdirSync(dist).find((file) => is(join(dist, file)));
+  if (!name) throw new Error(`no such chunk in ${dist}`);
   const path = join(dist, name);
   return { path, code: readFileSync(path, 'utf8') };
 }
+
+/** Its viewer bundle. */
+const installedBundle = () => installedChunk(isEmbedBundle);
 
 describe("EmbedPDF's strings written into its code", () => {
   it('have Arabic, every one the patches look up, and nothing else', () => {
@@ -100,5 +112,47 @@ describe("EmbedPDF's strings written into its code", () => {
 
   it('fail the build when a patch no longer matches', () => {
     expect(() => patchEmbed('nothing to patch here')).toThrow(/EmbedPDF patch/);
+  });
+});
+
+describe("the patches of EmbedPDF's engine", () => {
+  it('are all found in the installed engine worker, as often as each patch says', () => {
+    const { path, code } = installedChunk(isEngineWorker);
+    expect(isEngineWorker(path)).toBe(true);
+    expect(isEmbedBundle(path)).toBe(false);
+    const patched = patchEngine(code);
+    for (const patch of ENGINE_PATCHES) {
+      expect(patched.includes(patch.find), patch.find).toBe(false);
+      expect(patched.split(patch.replace).length - 1, patch.replace).toBe(patch.count ?? 1);
+    }
+  });
+
+  // The worker's source is one string between quote marks, its lines ended
+  // by a backslash and an n: a quote mark, a real line end or a backslash of
+  // its own put into it would end or bend the string, and the engine would
+  // not start at all.
+  it('put nothing into the worker that would end its source', () => {
+    for (const patch of ENGINE_PATCHES) {
+      expect(patch.replace, patch.why).not.toMatch(/['\n\r`]/);
+      expect(patch.replace.replaceAll('\\n', ''), patch.why).not.toContain('\\');
+    }
+  });
+
+  // Each line a patch adds is whole statements, or whole entries of an object,
+  // so it can be checked alone: a slip in one would stop the engine in every
+  // host, seen only when run.
+  it('add lines that parse', () => {
+    const entry = /^\s*[\w$]+,$/;
+    for (const patch of ENGINE_PATCHES) {
+      const before = patch.find.split('\\n');
+      const added = patch.replace.split('\\n').filter((line) => !before.includes(line));
+      expect(added.length, patch.why).toBeGreaterThan(0);
+      for (const line of added) expect(() => new Script(entry.test(line) ? `({ ${line} })` : `(function () { ${line} })`), line).not.toThrow();
+    }
+    expect(() => new Script('(function () { if (x { })')).toThrow();
+  });
+
+  it('fail the build when a patch no longer matches', () => {
+    expect(() => patchEngine('nothing to patch here')).toThrow(/EmbedPDF patch/);
   });
 });

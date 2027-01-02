@@ -1,3 +1,4 @@
+import { orReport } from '../core/failures';
 import notices from '../../../../THIRD-PARTY-NOTICES.md?raw';
 import ui from '../../package.json';
 import { isTauriHost, openExternalUrl } from '../core/host-tauri';
@@ -50,6 +51,7 @@ export function supportMail(appName: string, platform: string = navigator.userAg
 }
 
 export function openMail(url: string): void {
-  if (isTauriHost()) void openExternalUrl(url).catch(() => undefined);
+  // No mail app set, or the system refused: said, instead of a button that does nothing.
+  if (isTauriHost()) void orReport('linkOpen', () => openExternalUrl(url));
   else globalThis.location.href = url;
 }

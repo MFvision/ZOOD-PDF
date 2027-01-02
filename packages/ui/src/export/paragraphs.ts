@@ -1,4 +1,5 @@
 import type { ParagraphData, TextAlignment, TextDirection, TextLineData, TextLink } from '../core/types';
+import type { Stretch } from './numbers';
 
 /**
  * One paragraph of an export: its text in reading order, and how it sat on the
@@ -17,6 +18,8 @@ export interface ExportParagraph {
   font?: ExportFont;
   /** The stretches of `text` that link to a web or mail address. */
   links?: TextLink[];
+  /** The stretches of `text` that are numbers standing from the left (`numbers.ts`). */
+  numbers?: Stretch[];
 }
 
 /** A paragraph's face, as the file names it. */
@@ -107,6 +110,31 @@ interface Page {
   blocks: readonly ParagraphData[];
   /** Each block's usual line spacing. */
   pitches: readonly (number | null)[];
+  /** The lines their writer ended, where the core says so. */
+  ended: ReadonlySet<TextLineData>;
+  readings: readonly Reading[];
+  /** The text goes where no page keeps its lines apart. */
+  flowing: boolean;
+}
+
+const unspaced = (text: string) => text.replace(/\s+/g, '');
+
+/**
+ * Those of a block's `lines` that end where its text has a line break. The core
+ * puts one where the writer ended a line and a space where the line only ran
+ * out of room, which it tells from the room beside the line, from the words and
+ * from the lines around. None where the lines are not the block's text letter
+ * for letter: then they say nothing of each other.
+ */
+function endedByWriter(text: string, lines: readonly TextLineData[]): TextLineData[] {
+  if (!text.includes('\n')) return [];
+  const written = lines.map((line) => unspaced(line.text));
+  if (written.join('') !== unspaced(text)) return [];
+  const ends = new Set<number>();
+  let at = 0;
+  for (const own of text.split('\n')) ends.add((at += unspaced(own).length));
+  at = 0;
+  return lines.filter((_, k) => ends.has((at += written[k]!.length)));
 }
 
 /**
@@ -126,6 +154,39 @@ function endedEarly(prev: TextLineData, next: TextLineData, direction: TextDirec
   return room > needed * 1.2 + 1;
 }
 
+/** A sentence that begins after another on the same line, as only running text has. */
+const SENTENCES = /\p{L}{2}[.!?\u061F]\s+\p{L}{2}/u;
+const SENTENCE_END = /[.!?\u061F]["')\u00BB\u201D]?\s*$/u;
+/** A telephone or account number by itself: no letter, and digits enough. */
+const NUMBER_ALONE = /^(?=(?:\P{Nd}*\p{Nd}){6})[^\p{L}]+$/u;
+
+/** The number of a list's item or a law's article: "3.2 ", "\u0662 - ", "3-2- ". */
+const ITEM_NUMBER = /^\s*\p{Nd}{1,3}(?:[.-]\p{Nd}{1,3})*\s?[.)-]?\s+\p{L}/u;
+
+/** What a text's words say of its lines. */
+type Reading = 'sentences' | 'sentence' | undefined;
+
+/**
+ * Whether a block reads as running text: `sentences` that begin in the middle
+ * of its lines, or one `sentence` that ends with its last line. Neither where a
+ * line of it stopped early, as those of a list do.
+ */
+function reading(block: ParagraphData, lines: readonly TextLineData[]): Reading {
+  if (lines.some((line, k) => k + 1 < lines.length && endedEarly(line, lines[k + 1]!, block.direction, block.x, block.x + block.width))) return undefined;
+  if (SENTENCES.test(block.text.replace(/\n/g, '\u0000'))) return 'sentences';
+  return SENTENCE_END.test(block.text) ? 'sentence' : undefined;
+}
+
+/**
+ * Whether `next` goes on with what `prev` says, though the core takes `prev` for
+ * ended: in a narrow column with free paper beside it nothing but the words
+ * tells.
+ */
+function ranOn(prev: TextLineData, next: TextLineData, block: ParagraphData, reads: Reading): boolean {
+  if (ITEM_NUMBER.test(next.text) || endedEarly(prev, next, block.direction, block.x, block.x + block.width)) return false;
+  return reads === 'sentences' || (!SENTENCE_END.test(prev.text) && (reads === 'sentence' || /^\s*\p{Ll}/u.test(next.text)));
+}
+
 /** Whether `next` carries on the paragraph `group` holds, or starts a new one. */
 function continues(group: Group, next: TextLineData, nextOwner: number, page: Page): boolean {
   const prev = group.lines[group.lines.length - 1]!;
@@ -134,6 +195,9 @@ function continues(group: Group, next: TextLineData, nextOwner: number, page: Pa
   const nextBlock = page.blocks[nextOwner];
   const sameBlock = prevOwner >= 0 && prevOwner === nextOwner;
   if (!finite(prev) || !finite(next)) return false;
+  // The lines of an address, or a list of names, each as long as it is.
+  if (sameBlock && page.ended.has(prev) && !ranOn(prev, next, prevBlock!, page.readings[prevOwner])) return false;
+  if (page.flowing && NUMBER_ALONE.test(prev.text) && NUMBER_ALONE.test(next.text)) return false;
   // A list's next item is a paragraph of its own.
   if (LIST_ITEM.test(next.text)) return false;
   // Inside one of the core's paragraphs a change of direction is no break —
@@ -177,9 +241,9 @@ function dominant(lines: readonly TextLineData[], fallback: TextDirection | unde
 }
 
 /**
- * A line's text without the spaces at its ends, and its links moved to match.
+ * A line's text without the spaces at its ends, and its links and numbers moved to match.
  */
-export function trimLine(line: Pick<TextLineData, 'text' | 'links'>): { text: string; links: TextLink[] } {
+export function trimLine(line: Pick<TextLineData, 'text' | 'links' | 'numbers'>): { text: string; links: TextLink[]; numbers?: Stretch[] } {
   const lead = line.text.length - line.text.trimStart().length;
   const text = line.text.trim();
   const links = (line.links ?? []).flatMap((link) => {
@@ -187,13 +251,15 @@ export function trimLine(line: Pick<TextLineData, 'text' | 'links'>): { text: st
     const to = Math.min(text.length, link.to - lead);
     return to > from ? [{ from, to, uri: link.uri }] : [];
   });
-  return { text, links };
+  const numbers = (line.numbers ?? []).map(([from, to]): Stretch => [Math.max(0, from - lead), Math.min(text.length, to - lead)]);
+  return { text, links, ...(numbers.length > 0 ? { numbers } : {}) };
 }
 
-/** Lines made one paragraph's text, joined by a space, their links kept in place. */
-function joinLines(lines: readonly TextLineData[]): { text: string; links: TextLink[] } {
+/** Lines made one paragraph's text, joined by a space, their links and numbers kept in place. */
+function joinLines(lines: readonly TextLineData[]): { text: string; links: TextLink[]; numbers: Stretch[] } {
   let text = '';
   const links: TextLink[] = [];
+  const numbers: Stretch[] = [];
   lines.forEach((line, k) => {
     const own = trimLine(line);
     if (k > 0) text += ' ';
@@ -204,9 +270,10 @@ function joinLines(lines: readonly TextLineData[]): { text: string; links: TextL
       if (last && last.uri === link.uri && last.to === at - 1 && link.from === 0) last.to = at + link.to;
       else links.push({ from: at + link.from, to: at + link.to, uri: link.uri });
     }
+    for (const [from, to] of own.numbers ?? []) numbers.push([at + from, at + to]);
     text += own.text;
   });
-  return { text, links };
+  return { text, links, numbers };
 }
 
 /**
@@ -245,13 +312,22 @@ export function ownType(lines: readonly Pick<TextLineData, 'text' | 'font' | 'si
  * line ended early, where there is more space than the lines' own spacing,
  * where the type changes size, and where the text changes direction or
  * column.
+ *
+ * `flowing`: the text goes where there is no page to keep its lines apart, so
+ * a line its writer ended is a paragraph too. An address of four lines was one
+ * line in Word (2027-01-02). Where the layout is kept, those lines stay one
+ * text, broken where the page broke them.
  */
-export function paragraphsOf(lines: readonly TextLineData[], blocks: readonly ParagraphData[]): ExportParagraph[] {
+export function paragraphsOf(lines: readonly TextLineData[], blocks: readonly ParagraphData[], flowing = false): ExportParagraph[] {
   const usable = lines.filter((line) => line.text.trim().length > 0);
   const owners = usable.map((line) => (finite(line) ? blockOf(line, blocks) : -1));
+  const owned = blocks.map((_, index) => usable.filter((_, i) => owners[i] === index));
   const page: Page = {
     blocks,
-    pitches: blocks.map((_, index) => linePitch(usable.filter((_, i) => owners[i] === index))),
+    pitches: owned.map(linePitch),
+    ended: new Set(flowing ? blocks.flatMap((block, k) => endedByWriter(block.text, owned[k]!)) : []),
+    readings: flowing ? blocks.map((block, k) => reading(block, owned[k]!)) : [],
+    flowing,
   };
 
   const groups: Group[] = [];
@@ -275,10 +351,11 @@ export function paragraphsOf(lines: readonly TextLineData[], blocks: readonly Pa
     const size = own.size ?? block?.fontSize;
     const font: ExportFont | undefined =
       own.font ?? (block?.fontFamily ? { family: block.fontFamily, weight: block.fontWeight ?? 400, italic: block.fontItalic ?? false } : undefined);
-    const { text, links } = joinLines(group.lines);
+    const { text, links, numbers } = joinLines(group.lines);
     return {
       text,
       ...(links.length > 0 ? { links } : {}),
+      ...(numbers.length > 0 ? { numbers } : {}),
       direction: dominant(group.lines, block?.direction),
       alignment: block?.alignment ?? 'start',
       fontSize: size !== undefined && size >= BELIEVABLE_SIZE.min && size <= BELIEVABLE_SIZE.max ? size : null,

@@ -9,7 +9,9 @@
  * calendar is the interface's: Gregorian or Hijri (Umm al-Qura), in Western
  * or Arabic-Indic digits, as the person chose.
  */
+import { choosePages, parseList } from '../batch/pages';
 import type { EditFontId } from '../edit/editFont';
+import { faceFor } from '../edit/fontMatch';
 
 export type MarkKind = 'watermark' | 'header' | 'footer' | 'pageNumber' | 'bates';
 export type MarkSection = 'watermark' | 'band' | 'pageNumber' | 'bates';
@@ -107,34 +109,17 @@ export const TOKENS = ['{page}', '{pages}', '{date}', '{file}'] as const;
 
 const ARABIC_LETTER = /\p{Script=Arabic}/u;
 
-/** Western digits for Arabic-Indic and Persian ones, and a comma for the Arabic one. */
-function westernDigits(text: string): string {
-  return text
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/،/g, ',');
-}
-
 /**
  * Pages as typed — `1-3, 5, 8-` — as 0-based indices in order; an empty
  * field is every page (`[]`). `null` when it does not read as pages of this
- * file. Arabic-Indic digits and the Arabic comma are read too.
+ * file. Read as every list of pages is (`batch/pages.ts`), Arabic-Indic
+ * digits and commas too.
  */
 export function parsePages(text: string, count: number): number[] | null {
-  const plain = westernDigits(text).trim();
-  if (plain === '') return [];
-  const out = new Set<number>();
-  for (const part of plain.split(',')) {
-    const piece = part.trim();
-    if (piece === '') continue;
-    const match = /^(\d+)?\s*(-)?\s*(\d+)?$/.exec(piece);
-    if (!match || (!match[1] && !match[3])) return null;
-    const from = match[1] ? Number(match[1]) : 1;
-    const to = match[2] ? (match[3] ? Number(match[3]) : count) : from;
-    if (from < 1 || to > count || from > to) return null;
-    for (let page = from; page <= to; page += 1) out.add(page - 1);
-  }
-  return out.size > 0 ? [...out].sort((a, b) => a - b) : null;
+  if (text.trim() === '') return [];
+  const parts = parseList(text);
+  if (!parts || parts.some(([from, to]) => (to === Infinity ? from : to) > count)) return null;
+  return choosePages({ which: 'list', list: text }, count);
 }
 
 /** A date written in the chosen calendar and digits, in Arabic or English. */
@@ -235,6 +220,36 @@ export function specOf(form: MarkForm, context: { fileName: string; now: Date })
         size: form.size,
       };
   }
+}
+
+/** Every letter a mark may draw, in no order: what its font must have. */
+export function lettersOf(form: MarkForm, context: { fileName: string; now: Date }): string {
+  const digits = form.numerals === 'arabic' ? '٠١٢٣٤٥٦٧٨٩' : '0123456789';
+  switch (form.section) {
+    case 'watermark':
+      return form.watermarkSource === 'picture' ? '' : form.watermarkText;
+    case 'band': {
+      const spec = specOf(form, context);
+      return form.slots
+        .join(' ')
+        .replaceAll('{date}', String(spec.date))
+        .replaceAll('{file}', context.fileName)
+        .replaceAll(/\{pages?\}/g, digits);
+    }
+    case 'pageNumber':
+      return { plain: digits, ofTotal: `${digits}/`, pageOfEnglish: `Page of ${digits}`, pageOfArabic: `صفحة من ${digits}`, roman: 'ivxlcdm' }[form.numberFormat];
+    case 'bates':
+      return `${form.batesPrefix}0123456789${form.batesSuffix}`;
+  }
+}
+
+/**
+ * The font a mark is drawn in: the one chosen, unless it lacks the letters
+ * (`faceFor`). The mark keeps the one chosen, so that changing its words
+ * later goes back to it.
+ */
+export function markFont(form: MarkForm, context: { fileName: string; now: Date }): EditFontId {
+  return faceFor(form.font, lettersOf(form, context));
 }
 
 /** The form again, from a mark's saved settings — to change a mark and put it back. */

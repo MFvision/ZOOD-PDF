@@ -1,4 +1,5 @@
 import type { RequestKind, RequestMap, ResultMap } from './protocol';
+import { clearFailure, onlyLogged, quietly, reportFailure } from './failures';
 import { decodeFrame, encodeFrame } from './frame';
 import type { CoreStatus, DocumentMetadata, PageSize, ParagraphData, TextLineData } from './types';
 import { parseReplaceResult } from './handlers';
@@ -263,13 +264,18 @@ export async function takeOpenRequests(): Promise<OpenRequest[]> {
   return requests;
 }
 
-/** Why a file opened from outside could not be read, for the words shown: gone, too big, or held (anything else). */
-export type OpenFailure = 'gone' | 'tooBig' | 'unread';
+/**
+ * Why a file could not be read, for the words shown: gone, on a drive that is
+ * not connected now (`away`), too big, or held (anything else).
+ */
+export type OpenFailure = 'gone' | 'away' | 'tooBig' | 'unread';
 
 /** The host's refusal of a read, as the reason to show. */
 export function openFailureOf(err: unknown): OpenFailure {
   const message = err instanceof Error ? err.message : String(err);
   if (message.startsWith('E_TOO_BIG')) return 'tooBig';
+  // The host found the file's whole drive missing (`drives.rs`), or Windows said the network was.
+  if (message.startsWith('E_AWAY') || /\(os error (51|53|64|67|121|1231)\)/.test(message)) return 'away';
   // The system's own "no such file" and "no such folder" (2 and 3 on Windows, 2 on the others).
   if (/\(os error [23]\)/.test(message) || /no such file|cannot find the (file|path)/i.test(message)) return 'gone';
   return 'unread';
@@ -312,13 +318,24 @@ export function onOpenFileRequest(handle: () => void): () => void {
  */
 export function rememberRecentPath(name: string, path: string): void {
   if (!internals()) return;
-  invoke('recent_remember', { name, path }).catch(() => undefined);
+  void quietly(() => invoke('recent_remember', { name, path })).then(
+    () => clearFailure('recentPlace'),
+    (error: unknown) => {
+      // A path the person did not choose is refused by design: nothing to say.
+      if (String(error).includes('E_SCOPE')) return;
+      // Not kept (the list could not be read or written): the recent entry
+      // will ask for the file instead of opening it, and that is said now.
+      reportFailure('recentPlace', error);
+    },
+  );
 }
 
 /** Forgets where a recent file was, or every one when `name` is absent. Never fails the caller. */
 export function forgetRecentPath(name?: string): void {
   if (!internals()) return;
-  invoke('recent_forget', { name: name ?? null }).catch(() => undefined);
+  // The name is already off the list the person sees; a path left behind
+  // in the host's file is never shown and is dropped with the next change.
+  void quietly(() => invoke('recent_forget', { name: name ?? null })).catch(onlyLogged('forgetting a recent path'));
 }
 
 /**
@@ -369,19 +386,40 @@ export interface KeptSession {
   active?: number | null;
 }
 
-/** Keeps the main window's tabs for the next start. The host leaves out a file the person did not choose. Never fails the caller. */
-export function saveSession(session: KeptSession): Promise<void> {
-  if (!internals()) return Promise.resolve();
-  return invoke('session_save', { session }).then(
-    () => undefined,
-    () => undefined,
+/**
+ * Keeps the main window's tabs for the next start. The host leaves out a
+ * file the person did not choose. Never fails the caller: a save that
+ * fails is tried again quietly, and when it keeps failing it is said once
+ * (`failure.sessionSave`) until a later save works: the tabs "not being
+ * there next time" used to be found out only at the next start. Answers
+ * whether it was kept.
+ */
+export function saveSession(session: KeptSession): Promise<boolean> {
+  if (!internals()) return Promise.resolve(true);
+  return quietly(() => invoke('session_save', { session })).then(
+    () => {
+      clearFailure('sessionSave');
+      return true;
+    },
+    (error: unknown) => {
+      reportFailure('sessionSave', error);
+      return false;
+    },
   );
 }
 
-/** The main window's tabs as they were left, with only the files still there; null in a browser or on failure. */
+/**
+ * The main window's tabs as they were left, with only the files still
+ * there; null in a browser, when none were kept, or when they could not be
+ * read, which is said (`failure.sessionRead`) instead of looking like
+ * "nothing was open".
+ */
 export async function loadSession(): Promise<KeptSession | null> {
   if (!internals()) return null;
-  const session = (await invoke('session_load').catch(() => null)) as KeptSession | null;
+  const session = (await quietly(() => invoke('session_load')).catch((error: unknown) => {
+    reportFailure('sessionRead', error);
+    return null;
+  })) as KeptSession | null;
   if (!session || !Array.isArray(session.tabs)) return null;
   return { tabs: session.tabs, groups: Array.isArray(session.groups) ? session.groups : [], active: session.active ?? null };
 }
@@ -521,6 +559,8 @@ export interface RingSettings {
   dragKey: RingDragKey;
   /** Files dragged with no key bring ZOOD's drop zone down from the top of the screen (`sort.rs`). */
   dropZone: boolean;
+  /** Space on a file in File Explorer shows it (`quick_view/`; Windows). Missing from an older host: on. */
+  quickView?: boolean;
 }
 
 export type RingDragKey = 'any' | 'ctrl' | 'shift' | 'alt' | 'meta';
@@ -531,7 +571,7 @@ export async function ringSettings(): Promise<RingSettings | null> {
 }
 
 export async function configureRing(settings: RingSettings): Promise<RingSettings> {
-  return (await invoke('ring_configure', { ring: settings.ring, background: settings.background, scale: settings.scale, shortcut: settings.shortcut, dragKey: settings.dragKey, dropZone: settings.dropZone })) as RingSettings;
+  return (await invoke('ring_configure', { ring: settings.ring, background: settings.background, scale: settings.scale, shortcut: settings.shortcut, dragKey: settings.dragKey, dropZone: settings.dropZone, quickView: settings.quickView })) as RingSettings;
 }
 
 /** The ring as it came (`ring.rs`, `RingSettings::default`), keeping whether the app stays ready. */
@@ -539,6 +579,79 @@ export async function resetRing(): Promise<RingSettings | null> {
   const now = await ringSettings();
   if (!now) return null;
   return configureRing({ ...now, ring: true, scale: 1, shortcut: 'CommandOrControl+Alt+Z', dragKey: 'any', dropZone: true });
+}
+
+/* --------------------------------------------------------------- quick view */
+
+/** The file Quick View's window shows (`src-tauri/src/quick_view/`). */
+export interface PeekView {
+  name: string;
+  path: string;
+  size: number;
+  /** When it was last changed, in seconds since 1970. */
+  modified: number | null;
+  folder: boolean;
+  /** A folder's entries. */
+  items: number | null;
+  /** Kept in the cloud, not on this computer: reading it downloads it. */
+  onlineOnly: boolean;
+  /** How many files are selected in all; this is the first. */
+  selected: number;
+}
+
+export const PEEK_SHOW_EVENT = 'peek://show';
+export const PEEK_HIDE_EVENT = 'peek://hide';
+
+/** True in Quick View's window: not the editor. */
+export function isPeekWindow(): boolean {
+  if (!internals()) return false;
+  try {
+    return new URLSearchParams(globalThis.location?.search ?? '').has('peek');
+  } catch {
+    return false;
+  }
+}
+
+/** A view the host sent, checked: a damaged one shows nothing rather than break the window. */
+export function toPeekView(raw: unknown): PeekView | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const one = raw as Record<string, unknown>;
+  if (typeof one.name !== 'string' || typeof one.path !== 'string' || !one.path) return null;
+  const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
+  return {
+    name: one.name,
+    path: one.path,
+    size: count(one.size) ?? 0,
+    modified: count(one.modified),
+    folder: one.folder === true,
+    items: count(one.items),
+    onlineOnly: one.onlineOnly === true,
+    selected: Math.max(1, count(one.selected) ?? 1),
+  };
+}
+
+/** The file to show now; null when the window shows nothing. */
+export async function peekCurrent(): Promise<PeekView | null> {
+  if (!internals()) return null;
+  return toPeekView(await invoke('peek_current'));
+}
+
+/** Takes Quick View's window off the screen. */
+export function peekClose(): Promise<void> {
+  return invoke('peek_close').then(() => undefined);
+}
+
+/** The picture Windows has of the file shown, for a kind ZOOD cannot draw; null where it has none. */
+export async function peekPicture(path: string): Promise<Blob | null> {
+  if (!internals()) return null;
+  const answer = await invoke('peek_picture', { path });
+  if (!(answer instanceof ArrayBuffer) || answer.byteLength === 0) return null;
+  return new Blob([answer], { type: 'image/bmp' });
+}
+
+/** The file shown, opened in the editor, or made into a PDF beside it by the quick tool. */
+export function peekOpen(how: 'editor' | 'topdf'): Promise<void> {
+  return invoke('peek_open', { how }).then(() => undefined);
 }
 
 /* --------------------------------------------------------------------- sort */
@@ -781,11 +894,12 @@ export async function openDefaultApps(): Promise<boolean> {
 /**
  * Opens a file this run may read in an editor window of its own (Settings ›
  * Viewing › Open documents in: New windows; `src-tauri/src/doc_window.rs`).
+ * `tool` is the editor's tool a file from outside opens at there.
  */
-export async function openDocumentWindow(path: string): Promise<boolean> {
+export async function openDocumentWindow(path: string, tool?: string | null): Promise<boolean> {
   if (!internals()) return false;
   try {
-    await invoke('open_document_window', { path });
+    await invoke('open_document_window', { path, tool: tool ?? null });
     return true;
   } catch {
     return false;
@@ -819,7 +933,13 @@ function listen(host: TauriInternals, event: string, handle: (payload: never) =>
   const handler = host.transformCallback(handle);
   let stop: (() => void) | null = null;
   let cancelled = false;
-  void invoke('plugin:event|listen', { event, target: { kind: 'Any' }, handler })
+  // Listening as this window, not as `Any`: Tauri hands an `Any` listener every
+  // event, also one the host sent to another window alone (`emit_to`). With two
+  // documents in two windows, a file dropped on one opened in both, and the
+  // phone's messages reached both. What is sent to everyone still comes.
+  const label = currentWindowLabel();
+  const target = label === null ? { kind: 'Any' } : { kind: 'WebviewWindow', label };
+  void invoke('plugin:event|listen', { event, target, handler })
     .then((id) => {
       // A failed unlisten is not actionable — the window is going away — but an
       // unhandled rejection would still surface in the app.
@@ -935,6 +1055,8 @@ export interface NativeMenuLabels {
   quitOpenMany: string;
   quitNow: string;
   quitNever: string;
+  /** Said by Quit when a window was too busy to say whether it has unsaved changes. */
+  quitUnsure: string;
 }
 
 export interface NativeMenuSpec {
@@ -974,12 +1096,17 @@ export function onNativeMenu(onItem: (id: string) => void): () => void {
  * Arabic filename intact.
  */
 export async function saveFileAs(bytes: Uint8Array, suggestedName: string, filter: FileFilter): Promise<boolean> {
+  return (await saveFileWhere(bytes, suggestedName, filter)) !== null;
+}
+
+/** `saveFileAs`, answering where the file was written: the panel may have been given another name or folder. `null` when cancelled. */
+async function saveFileWhere(bytes: Uint8Array, suggestedName: string, filter: FileFilter): Promise<string | null> {
   const path = await invoke('plugin:dialog|save', {
     options: { defaultPath: suggestedName, filters: [filter] },
   });
-  if (typeof path !== 'string') return false;
+  if (typeof path !== 'string') return null;
   await invoke('save_file', bytes, { headers: { 'x-warraq-path': encodeURIComponent(path) } });
-  return true;
+  return path;
 }
 
 /** Whether the desktop host can print: the interface offers Print only then. */
@@ -1018,6 +1145,12 @@ export async function printPdf(bytes: ArrayBuffer, password?: string): Promise<v
 /** `saveFileAs` for a PDF. */
 export function savePdfFile(bytes: Uint8Array, suggestedName: string): Promise<boolean> {
   return saveFileAs(bytes, suggestedName, PDF);
+}
+
+/** The same for the document itself, which is the file at the path answered from then on. */
+export async function saveDocumentFile(bytes: Uint8Array, suggestedName: string): Promise<{ path: string; name: string } | null> {
+  const path = await saveFileWhere(bytes, suggestedName, PDF);
+  return path === null ? null : { path, name: baseName(path) };
 }
 
 /* ------------------------------------------------------------------ batch */
@@ -1098,6 +1231,16 @@ export async function debugSelfCheck(): Promise<string | null> {
   if (!internals()) return null;
   const check = await invoke('debug_selfcheck').catch(() => null);
   return typeof check === 'string' ? check : null;
+}
+
+/**
+ * Writes the open-and-save check's file (`state/openSaveCheck.ts`) through
+ * the host's `save_file`, as Save does after its panel. The host writes only
+ * the one new file `WARRAQ_SELFCHECK` named; in an ordinary run it lets
+ * nothing through.
+ */
+export async function writeCheckFile(path: string, bytes: Uint8Array): Promise<void> {
+  await invoke('save_file', bytes, { headers: { 'x-warraq-path': encodeURIComponent(path) } });
 }
 
 /* ------------------------------------------------------------- signatures */
@@ -1252,12 +1395,10 @@ async function openDocument(bytes: ArrayBuffer, password?: string): Promise<Resu
   const options =
     password === undefined ? undefined : { headers: { 'x-warraq-password-hex': toHex(password) } };
   const handle = (await invoke('doc_open', bytes, options)) as number;
-  const pageCount = (await invoke('doc_page_count', { handle })) as number;
-  const pageSizes: PageSize[] = [];
-  for (let index = 0; index < pageCount; index += 1) {
-    const size = (await invoke('doc_page_size', { handle, index })) as [number, number];
-    pageSizes.push([size[0] ?? 0, size[1] ?? 0]);
-  }
+  // In one answer: asked page by page, a long file made a trip to the core for each of its pages.
+  const sizes = (await invoke('doc_page_sizes', { handle })) as [number, number][];
+  const pageSizes: PageSize[] = sizes.map((size) => [size[0] ?? 0, size[1] ?? 0]);
+  const pageCount = pageSizes.length;
   const metadata = toMetadata((await invoke('doc_metadata', { handle })) as string, pageCount);
   return { doc: handle, pageCount, pageSizes, metadata };
 }
@@ -1566,13 +1707,20 @@ export async function readLibraryFile(path: string): Promise<ArrayBuffer> {
  */
 export function rememberLibraryPlaces(paths: readonly string[]): void {
   if (!internals() || paths.length === 0) return;
-  invoke('library_places_remember', { paths }).catch(() => undefined);
+  void quietly(() => invoke('library_places_remember', { paths })).then(
+    () => clearFailure('libraryKeep'),
+    (error: unknown) => {
+      // A path the person did not choose is refused by design: nothing to say.
+      if (!String(error).includes('E_SCOPE')) reportFailure('libraryKeep', error);
+    },
+  );
 }
 
 /** Forgets a Library folder or file (a folder with what is under it), or every one when `path` is absent. Never fails the caller. */
 export function forgetLibraryPlace(path?: string): void {
   if (!internals()) return;
-  invoke('library_places_forget', { path: path ?? null }).catch(() => undefined);
+  // Already gone from the Library the person sees; the host's list only lets a file be read again.
+  void quietly(() => invoke('library_places_forget', { path: path ?? null })).catch(onlyLogged('forgetting a Library place'));
 }
 
 /** Whether a file is still there, and still what the index holds. */

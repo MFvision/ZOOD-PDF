@@ -17,7 +17,6 @@ import { GENERAL_CHAT, LIBRARY_CHAT } from './chat/across';
 import type { FileBasis, Scope, SourceDoc } from './chat/across';
 import { hasLibrary, searchLibrary } from './chat/library';
 import { useSettings } from '../state/settings';
-import { requestPage } from '../home/pendingPage';
 import { fileForKey } from '../library/sources';
 import { libraryStore } from '../library/store';
 import type { Env } from './chat/store';
@@ -38,16 +37,16 @@ import './chat/chat.css';
 type View = 'chat' | 'setup' | 'tasks';
 
 /**
- * The on-device models this machine can run, the better one first: both on
- * a computer with 8 GB or more; the small one alone below that, and in a
- * browser, where the model runs in WebAssembly on the processor.
+ * The on-device models this machine can run, the best first: Ask ZOOD's
+ * that fit its memory, then the older two (one below 8 GB). The small one
+ * alone in a browser, where the model runs in WebAssembly on the processor.
  */
 export function runnableModels(memoryGiB: number | null, inBrowser: boolean): DeviceModel[] {
-  if (inBrowser || memoryGiB === null || memoryGiB < 7.5) return [deviceModel('qwen2.5-0.5b')];
-  // A larger model that also reads pictures (Ask ZOOD's) chats too, on a
-  // machine with the memory for it.
+  if (inBrowser) return [deviceModel('qwen2.5-0.5b')];
+  if (memoryGiB !== null && memoryGiB < 7.5) return [deviceModel('qwen3.5-0.8b'), deviceModel('qwen2.5-0.5b')];
+  // The ones that also read pictures. Unknown memory is taken for 8 GB, as `defaultBrainFor` takes it.
   const larger = chatModels(false)
-    .filter((model) => model.projector && model.ramGiB <= memoryGiB + 0.5)
+    .filter((model) => model.projector && model.ramGiB <= (memoryGiB ?? 8) + 0.5)
     .sort((a, b) => modelBytes(b) - modelBytes(a));
   return [...larger, deviceModel('qwen2.5-1.5b'), deviceModel('qwen2.5-0.5b')];
 }
@@ -229,8 +228,9 @@ export function AiPanel() {
         const services = latest.current;
         if (from === 'open') {
           const key = Number(file.key);
-          if (key !== services.activeTab) services.activateTab(key);
-          requestPage(page);
+          if (key === services.activeTab) services.goToPage(page);
+          // With the tab, not beside it: one left at page 40 came back there, not at the page named (L63).
+          else services.activateTab(key, page);
           return;
         }
         const meta = await libraryStore().readMeta().catch(() => null);
@@ -240,8 +240,7 @@ export function AiPanel() {
           return;
         }
         // The answer is in the Library's chat, which stays where it is.
-        await services.openFile(opened);
-        requestPage(page);
+        await services.openFile(opened, undefined, { page });
       })();
     },
     [dispatch],

@@ -388,3 +388,27 @@ fn a_filled_form_is_flattened_into_the_page() {
     assert!(doc.form().fields.is_empty());
     assert_eq!(doc.page_count(), 1);
 }
+
+/// My details asks how much a field takes before it types into it: a phone
+/// number longer than its field was cut without a word (2026-12-31).
+#[test]
+fn a_text_field_says_how_many_characters_it_takes() {
+    let pdf = std::fs::read(format!(
+        "{}/../../../tests/fixtures/forms/break-hr.pdf",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let reply = call_static("forms.inspect", "{}", vec![pdf]).unwrap();
+    let form: Value = serde_json::from_str(&reply.json).unwrap();
+    let max = |name: &str| {
+        form["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == name)
+            .unwrap()["maxLength"]
+            .clone()
+    };
+    assert_eq!(max("t3"), 10);
+    assert_eq!(max("t1"), Value::Null);
+}

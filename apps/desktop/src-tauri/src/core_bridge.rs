@@ -382,16 +382,28 @@ pub fn locate_pdfium<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     candidates.into_iter().find(|dir| has_library(dir))
 }
 
+/// The folder PDFium may be loaded from: the app's own copy. Only a build
+/// made to be worked on takes another one that is named from outside
+/// (`PDFIUM_LIB_DIR`), so a developer can test it. A library runs with all the
+/// app may do, and the app a person has loads none but its own.
+fn pdfium_folder(own: Option<PathBuf>, named: Option<PathBuf>) -> Option<PathBuf> {
+    named
+        .filter(|dir| cfg!(debug_assertions) && dir.is_absolute())
+        .or(own)
+}
+
 /// Points `warraq_render` at the bundled PDFium and starts the core thread.
-/// An existing `PDFIUM_LIB_DIR` wins, so a developer can test another build.
 pub fn setup<R: Runtime>(app: &AppHandle<R>) -> CoreBridge {
-    if std::env::var_os("PDFIUM_LIB_DIR").is_none() {
-        match locate_pdfium(app) {
-            Some(dir) => std::env::set_var("PDFIUM_LIB_DIR", &dir),
-            None => eprintln!(
+    let named = std::env::var_os("PDFIUM_LIB_DIR").map(PathBuf::from);
+    match pdfium_folder(locate_pdfium(app), named) {
+        Some(dir) => std::env::set_var("PDFIUM_LIB_DIR", &dir),
+        None => {
+            // Whatever was named there is not ours.
+            std::env::remove_var("PDFIUM_LIB_DIR");
+            eprintln!(
                 "warraq: no {PDFIUM_LIB_FILE} found next to the app; \
                  falling back to the pure-Rust renderer"
-            ),
+            );
         }
     }
     CoreBridge::start()
@@ -404,12 +416,49 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> CoreBridge {
 /// The desktop shell cannot be watched the way the web build can — there is no
 /// console to read — so this is how a maintainer without a screen confirms
 /// that a document really reached the core and really came back as pixels.
-/// Local stdout only: nothing is written to disk and nothing leaves the
-/// machine, which is the same rule as everywhere else in Warraq.
+/// Local stdout only, and nothing leaves the machine, which is the same
+/// rule as everywhere else in Warraq. The one exception to "nothing is
+/// written to disk": whoever set `WARRAQ_DEBUG` may also name a file in
+/// `WARRAQ_DEBUG_LOG` (an absolute path) for the same lines. A PDF opened by
+/// a double-click starts the app with no console to read, on Windows and on
+/// a Mac, and that is the launch the release checks must see
+/// (`scripts/ci/open-check.ps1`, `open-check.sh`).
 pub fn debug_log(message: impl std::fmt::Display) {
-    if std::env::var_os("WARRAQ_DEBUG").is_some() {
-        println!("warraq: {message}");
+    if std::env::var_os("WARRAQ_DEBUG").is_none() {
+        return;
     }
+    println!("warraq: {message}");
+    if let Some(file) = debug_file() {
+        use std::io::Write;
+        if let Ok(mut file) = file.lock() {
+            // One write per line, so lines from two threads do not interleave.
+            let _ = file.write_all(format!("warraq: {message}\n").as_bytes());
+        }
+    }
+}
+
+/// The file `WARRAQ_DEBUG_LOG` names, opened once to be added to.
+fn debug_file() -> Option<&'static std::sync::Mutex<std::fs::File>> {
+    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> =
+        std::sync::OnceLock::new();
+    FILE.get_or_init(|| {
+        let path = debug_log_path(std::env::var_os("WARRAQ_DEBUG_LOG"))?;
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .ok()
+            .map(std::sync::Mutex::new)
+    })
+    .as_ref()
+}
+
+/// Where the debug lines are also written, from `WARRAQ_DEBUG_LOG`: an
+/// absolute path only (a relative one would land wherever the app happened
+/// to start), and none when it is not set.
+fn debug_log_path(named: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    let path = std::path::PathBuf::from(named.filter(|name| !name.is_empty())?);
+    path.is_absolute().then_some(path)
 }
 
 /// Hex-decodes the password header back into a `String`.
@@ -480,6 +529,26 @@ pub fn doc_page_size(
             .map(|(w, h)| [w, h])
             .map_err(|e| e.to_string())
     })
+}
+
+/// Every page's size, in one answer: what opening a file needs. The interface
+/// asked page by page, one trip between the window and the core for each, so
+/// a 2,000-page file made 2,000 of them before its first page showed.
+#[tauri::command(async)]
+pub fn doc_page_sizes(bridge: State<'_, CoreBridge>, handle: u32) -> Result<Vec<[f32; 2]>, String> {
+    bridge.with_document(handle, page_sizes)
+}
+
+/// [`doc_page_sizes`], without the bridge.
+pub fn page_sizes(document: &Document) -> Result<Vec<[f32; 2]>, String> {
+    (0..document.page_count())
+        .map(|index| {
+            document
+                .page_size(index)
+                .map(|(w, h)| [w, h])
+                .map_err(|e| e.to_string())
+        })
+        .collect()
 }
 
 /// RGBA8 page bitmap as a raw IPC body: see [`encode_bitmap`].
@@ -596,6 +665,39 @@ pub fn core_engine(bridge: State<'_, CoreBridge>) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Tests are built to be worked on, so the folder named from outside
+    /// counts here; `own_libraries.rs` reads what the released app does.
+    #[test]
+    fn pdfium_is_taken_from_the_apps_own_folder() {
+        let (own, named) = (std::env::temp_dir(), std::env::temp_dir().join("other"));
+        let folder = super::pdfium_folder;
+        assert_eq!(folder(None, None), None);
+        assert_eq!(folder(Some(own.clone()), None), Some(own.clone()));
+        for here in ["", ".", "pdfium"] {
+            assert_eq!(folder(None, Some(here.into())), None, "{here}");
+            assert_eq!(
+                folder(Some(own.clone()), Some(here.into())),
+                Some(own.clone()),
+                "{here}"
+            );
+        }
+        let taken = folder(Some(own.clone()), Some(named.clone()));
+        let expected = if cfg!(debug_assertions) { named } else { own };
+        assert_eq!(taken, Some(expected));
+    }
+
+    #[test]
+    fn the_debug_file_is_only_ever_one_named_by_an_absolute_path() {
+        assert_eq!(super::debug_log_path(None), None);
+        assert_eq!(super::debug_log_path(Some("".into())), None);
+        assert_eq!(super::debug_log_path(Some("debug.log".into())), None);
+        let named = std::env::temp_dir().join("zood-debug.log");
+        assert_eq!(
+            super::debug_log_path(Some(named.clone().into_os_string())),
+            Some(named)
+        );
+    }
+
     use super::*;
 
     /// A one-page PDF with a correct cross-reference table.
@@ -721,6 +823,15 @@ pub struct ParagraphDto {
     pub font_class: &'static str,
     /// Whether the paragraph's own font can draw the text it has now.
     pub own_font: bool,
+    /// Whether moving the words moves what is seen, whether they were added,
+    /// changed or moved here, and how wide their lines run before they wrap
+    /// (null: into the free room beside them). See `ParagraphFont`.
+    pub movable: bool,
+    pub added: bool,
+    pub run: Option<f32>,
+    /// How far outside the box its letters and marks are drawn from: past
+    /// the left, top, right and bottom edge. See `paragraph_reach`.
+    pub reach: [f32; 4],
 }
 
 #[tauri::command(async)]
@@ -736,11 +847,14 @@ pub fn doc_paragraphs(
         let fonts = document
             .paragraph_fonts(index as usize)
             .map_err(|e| e.to_string())?;
+        let reach = document
+            .paragraph_reach(index as usize)
+            .map_err(|e| e.to_string())?;
         Ok(paragraphs
             .into_iter()
-            .zip(fonts)
+            .zip(fonts.into_iter().zip(reach))
             .enumerate()
-            .map(|(i, (p, font))| ParagraphDto {
+            .map(|(i, (p, (font, reach)))| ParagraphDto {
                 index: i,
                 text: p.text,
                 x: p.bbox.0,
@@ -769,6 +883,10 @@ pub fn doc_paragraphs(
                 font_italic: font.face.as_ref().is_some_and(|f| f.italic),
                 font_class: font.face.as_ref().map_or("unknown", |f| f.class.as_str()),
                 own_font: font.own_font,
+                movable: font.movable,
+                added: font.added,
+                run: font.run,
+                reach,
             })
             .collect())
     })

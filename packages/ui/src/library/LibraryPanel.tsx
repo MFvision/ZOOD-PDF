@@ -1,3 +1,4 @@
+import { orReport, quietly } from '../core/failures';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
@@ -18,20 +19,23 @@ import {
 import { forgetLibraryPlace, rememberLibraryPlaces } from '../core/host-tauri';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
+import { DateField } from '../components/DateField';
 import { Dialog } from '../components/Dialog';
-import { friendlyError, rawMessage } from '../batch/friendlyError';
+import { friendlyError } from '../batch/friendlyError';
 import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
 import { useAppDispatch, useServices } from '../state/AppContext';
+import { oneWindowAtATime } from '../core/windows';
 import { LIBRARY_ACCEPT } from './kinds';
 import type { LibraryKind } from './kinds';
 import { badRange, filterCount, noFilters, toFilters, toggle } from './filters';
 import type { FilterState } from './filters';
-import { ingestFiles, skipMessage } from './ingest';
+import { codeOf, ingestFiles, skipMessage } from './ingest';
 import type { IngestFile, IngestProgress, IngestRun, IngestedFile } from './ingest';
 import { storedLedger } from './ledger';
 import { LIBRARY_KINDS, coreLibrary, missingLibraryEngine } from './ops';
 import type { IndexedDocument, LibraryStats, SearchHit, TagRule } from './ops';
+import { libraryAtRest, owedKeys, whileLibraryIsOpen } from './reread';
 import { announceLibraryChanged, onLibraryRequest, takeLibraryRequest } from './request';
 import { addRule, parseTags, removeRule, ruleKey, ruleWords } from './rules';
 import { snippet } from './snippet';
@@ -55,7 +59,6 @@ import {
   watchedFiles,
 } from './sources';
 import type { LibraryWatchAnswer, PassedOver } from './sources';
-import { requestPage } from '../home/pendingPage';
 import { starId, toggleStarred, useStarred } from '../state/starred';
 import { emptyMeta, libraryStore } from './store';
 import type { FileRecord, FolderRecord, LibraryMeta } from './store';
@@ -96,8 +99,6 @@ export function LibraryPanel() {
   const [opening, setOpening] = useState(true);
   const [engine, setEngine] = useState<'ready' | 'missing' | 'failed'>('ready');
   const [error, setError] = useState<string | null>(null);
-  /** The engine's own words behind the sentence in `error`, for its tooltip only. */
-  const [errorDetail, setErrorDetail] = useState<{ shown: string; detail: string } | null>(null);
   const [meta, setMeta] = useState<LibraryMeta>(emptyMeta);
   const [stats, setStats] = useState<LibraryStats | null>(null);
 
@@ -144,14 +145,11 @@ export function LibraryPanel() {
   const [tagged, setTagged] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // A failure reads as one of our sentences; the engine's words go to the
-  // log and the banner's tooltip, never its text.
+  // A failure reads as one of our sentences; the engine's words go to the log.
   const trouble = useCallback(
     (problem: unknown) => {
-      const detail = rawMessage(problem);
-      const shown = /E_INDEX/.test(detail) ? t('library.error.index') : t(friendlyError(problem, 'step', 'library'));
-      setError(shown);
-      setErrorDetail({ shown, detail });
+      const key = friendlyError(problem, 'step', 'library');
+      setError(t(codeOf(problem) === 'E_INDEX' ? 'library.error.index' : key));
     },
     [t],
   );
@@ -190,11 +188,17 @@ export function LibraryPanel() {
     const library = ops.current;
     void (async () => {
       try {
-        const kept = await store.current.readIndex().catch(() => null);
+        // A kept index or its tags that cannot be read is a failure the
+        // panel shows (below), never "an empty Library": opened empty, the
+        // next file added was written over the whole index, and the next
+        // tag over every tag and star.
+        // (And not while a file just saved is read into it: `reread.ts`.)
+        await libraryAtRest();
+        const kept = await quietly(() => store.current.readIndex());
+        const kept2 = await quietly(() => store.current.readMeta());
         const { handle: id } = await library.open(kept ?? undefined);
         opened = id;
-        const [kept2, count, known] = await Promise.all([
-          store.current.readMeta().catch(emptyMeta),
+        const [count, known] = await Promise.all([
           library.stats(id),
           library.rules(id),
         ]);
@@ -219,17 +223,24 @@ export function LibraryPanel() {
 
   /** Writes the index back to this device, and reads its totals again. */
   const keep = useCallback(async (id: number) => {
+    // What another window saved with words taken out, and is not read here yet.
+    const owed = owedKeys((await quietly(() => store.current.readMeta())).files);
+    if (owed.length > 0) await ops.current.forget(id, owed, true);
     const saved = await ops.current.save(id);
-    await store.current.writeIndex(saved.data);
+    await oneWindowAtATime('library', () => store.current.writeIndex(saved.data));
     setStats(await ops.current.stats(id));
     announceLibraryChanged();
   }, []);
 
   const rememberMeta = useCallback(async (next: LibraryMeta) => {
     setMeta(next);
-    await store.current.writeMeta(next).catch(() => undefined);
+    // A tag or a star that shows now and is gone after a restart: said.
+    await orReport('libraryKeep', () => store.current.writeMeta(next), { again: true });
     announceLibraryChanged();
   }, []);
+
+  /** The results on screen, looked up again: a file they name has lost its words since. */
+  const lookAgain = useRef(() => Promise.resolve());
 
   /** Reads a list of files into the index, showing how far it has come. */
   const run = useCallback(
@@ -254,8 +265,13 @@ export function LibraryPanel() {
           onProgress: setProgress,
           onFile: (file) => done.push(file),
         });
-        const before = await store.current.readMeta().catch(emptyMeta);
+        // Not read is not empty: written back from an empty one, every tag, star and folder was gone.
+        const before = await quietly(() => store.current.readMeta());
         const records = { ...before.files };
+        // A file no longer read: the picture of its first page goes with its words.
+        if (answer.forgotten.length > 0) {
+          await orReport('libraryKeep', () => store.current.forgetThumbs(answer.forgotten), { again: true });
+        }
         for (const file of answer.files) {
           if (!file.added) continue;
           records[file.key] = {
@@ -268,6 +284,7 @@ export function LibraryPanel() {
         const folders = folder && !before.folders.some((one) => one.id === folder.id) ? [...before.folders, folder] : before.folders;
         await rememberMeta({ folders, files: records });
         await keep(handle);
+        if (answer.forgotten.length > 0) await lookAgain.current();
         setOutcome(answer);
         setRemaining(files.filter((file) => answer.remaining.includes(file.key)));
         // The readers draw a small picture of each file's first page; it is
@@ -284,7 +301,7 @@ export function LibraryPanel() {
         }
       } catch (problem) {
         trouble(problem);
-        if (done.length > 0) setOutcome({ files: done, added: 0, skipped: 0, failed: 0, recognized: 0, remaining: [], took: 0 });
+        if (done.length > 0) setOutcome({ files: done, added: 0, skipped: 0, failed: 0, recognized: 0, remaining: [], forgotten: [], took: 0 });
       } finally {
         stopper.current = null;
         setRunning(false);
@@ -476,12 +493,11 @@ export function LibraryPanel() {
     void (async () => {
       setMissing(null);
       try {
-        if (mustChooseAgain(meta, hit.key)) {
-          // Added by itself, in a browser that has since been reloaded: asked for again.
+        if (await mustChooseAgain(meta, hit.key)) {
+          // Added by itself, in a browser since reloaded, or saved again since: asked for again.
           const chosen = await chooseAgain(hit.key, hit.name);
           if (!chosen) return;
-          await services.openFile(chosen);
-          requestPage(hit.page);
+          await services.openFile(chosen, undefined, { page: hit.page });
           return;
         }
         const file = await fileForKey(meta, hit.key);
@@ -489,8 +505,7 @@ export function LibraryPanel() {
           setMissing(hit.key);
           return;
         }
-        await services.openFile(file);
-        requestPage(hit.page);
+        await services.openFile(file, undefined, { page: hit.page });
       } catch (problem) {
         trouble(problem);
       }
@@ -546,7 +561,8 @@ export function LibraryPanel() {
     if (handle === null) return;
     void (async () => {
       try {
-        const before = await store.current.readMeta().catch(emptyMeta);
+        // Not read is not empty: written back from an empty one, every tag, star and folder was gone.
+        const before = await quietly(() => store.current.readMeta());
         const keys = keysUnder(before, folder);
         if (keys.length > 0) await ops.current.forget(handle, keys);
         if (folder.source === 'path' && folder.path) forgetLibraryPlace(folder.path);
@@ -573,7 +589,8 @@ export function LibraryPanel() {
       await ops.current.forget(handle, keys);
       ledger.current.forget(keys);
       await store.current.forgetThumbs(keys).catch(() => undefined);
-      const before = await store.current.readMeta().catch(emptyMeta);
+      // Not read is not empty (as above): the caller shows the failure.
+      const before = await quietly(() => store.current.readMeta());
       const files = { ...before.files };
       for (const key of keys) {
         delete files[key];
@@ -627,6 +644,23 @@ export function LibraryPanel() {
     });
     return () => off();
   }, [forgetKeys, watching?.watching]);
+  // A file saved with something redacted while the Library is open: read here, where the index is held.
+  useEffect(() => {
+    lookAgain.current = () => (asked ? look(asked, filters, shown) : Promise.resolve());
+  });
+  useEffect(
+    () =>
+      handle === null
+        ? undefined
+        : whileLibraryIsOpen({
+            forget: (key) => ops.current.forget(handle, [key], true),
+            read: async (file) => {
+              await runWatched.current([file]);
+              await lookAgain.current();
+            },
+          }),
+    [handle],
+  );
   // The watcher is the host's, and outlives this panel unless it is stopped.
   useEffect(() => () => void stopNativeWatch().catch(() => undefined), []);
 
@@ -716,7 +750,7 @@ export function LibraryPanel() {
 
       <section className="library-section" aria-labelledby="library-search-heading">
         <h4 id="library-search-heading">{t('library.search')}</h4>
-        <form
+        <form noValidate
           role="search"
           className="library-search"
           onSubmit={(event) => {
@@ -810,26 +844,8 @@ export function LibraryPanel() {
             <fieldset>
               <legend>{t('library.filter.date')}</legend>
               <p className="tool-panel-note">{t('library.filter.dateNote')}</p>
-              <div className="library-row">
-                <label className="field">
-                  <span>{t('library.filter.from')}</span>
-                  <input
-                    type="date"
-                    className="text-input"
-                    value={filters.from}
-                    onChange={(event) => setFilters((one) => ({ ...one, from: event.target.value }))}
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('library.filter.to')}</span>
-                  <input
-                    type="date"
-                    className="text-input"
-                    value={filters.to}
-                    onChange={(event) => setFilters((one) => ({ ...one, to: event.target.value }))}
-                  />
-                </label>
-              </div>
+              <DateField label={t('library.filter.from')} value={filters.from} onChange={(from) => setFilters((one) => ({ ...one, from }))} />
+              <DateField label={t('library.filter.to')} value={filters.to} onChange={(to) => setFilters((one) => ({ ...one, to }))} />
               {badRange(filters) && <p className="field-error">{t('library.badRange')}</p>}
             </fieldset>
             <label className="library-choice">
@@ -946,7 +962,7 @@ export function LibraryPanel() {
               </span>
             ))}
           </div>
-          <form
+          <form noValidate
             className="library-row"
             onSubmit={(event) => {
               event.preventDefault();
@@ -1165,7 +1181,7 @@ export function LibraryPanel() {
                 ))}
               </ul>
             )}
-            <form
+            <form noValidate
               className="library-row"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -1214,9 +1230,7 @@ export function LibraryPanel() {
       {error && (
         <div className="banner banner-error" role="alert">
           <Icon of={CircleAlert} />
-          <span dir="auto" title={errorDetail?.shown === error ? errorDetail.detail : undefined}>
-            {t('library.error', { detail: error })}
-          </span>
+          <span dir="auto">{t('library.error', { detail: error })}</span>
           <IconButton label={t('error.dismiss')} icon={<Icon of={X} />} onClick={() => setError(null)} />
         </div>
       )}

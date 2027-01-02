@@ -12,9 +12,13 @@ import { PendingPage } from '../home/pendingPage';
 import { LinkConfirmDialog } from '../links/LinkConfirmDialog';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
+import { QuickOptionsBar } from '../arrivals/QuickOptionsBar';
+import { useArrivals } from '../arrivals/useArrivals';
 import { LearnCard } from '../ai/profile/LearnCard';
 import { EmbedViewer } from '../embed/EmbedViewer';
 import { EmbedPageMenu } from '../embed/EmbedPageMenu';
+import { EmbedTextLayer } from '../embed/EmbedTextLayer';
+import { EmbedTextMenu } from '../embed/EmbedTextMenu';
 import { OrganizeView } from '../organize/OrganizeView';
 import { SignatureBanner } from '../signatures/SignatureBanner';
 import { EmbedReadAloudHighlight } from '../speech/EmbedReadAloudHighlight';
@@ -29,6 +33,9 @@ import { UpdateBanner } from '../updates/UpdateBanner';
 import { useSettings } from '../state/settings';
 import { HistoryEffects } from '../history/HistoryEffects';
 import { useLoadFailed } from './loadFailure';
+import { FailureNotices } from './FailureNotices';
+import { OpenCopyNotice } from './OpenCopyNotice';
+import { TookTooNotice } from '../redact/TookTooNotice';
 import { VersionsDialog } from '../history/VersionsDialog';
 import { WelcomeTour } from '../tour/Tour';
 import { useLiquidGlass } from '../styles/liquidGlass';
@@ -47,8 +54,8 @@ import { RightPane } from './RightPane';
 import { Toolbar } from './Toolbar';
 import { intentAt, intentOfDrop } from './dropIntent';
 import { useFileDrop } from './useFileDrop';
-import { onAndroidFiles } from '../core/host-android';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
+import { useReadingKeys } from './useReadingKeys';
 import { useNativeMenu } from './useNativeMenu';
 import { useShellMenuSync } from '../quick/QuickSettings';
 import { RemoteLayer } from '../remote/RemoteLayer';
@@ -78,6 +85,7 @@ export function Shell() {
   const nativeMenu = hasNativeMenuBar();
   const glass = useLiquidGlass<HTMLDivElement>();
   useKeyboardShortcuts();
+  useReadingKeys();
   useShellMenuSync();
 
   const [markupOn, setMarkupOn] = useState(readMarkupBar);
@@ -114,8 +122,8 @@ export function Shell() {
     [services],
   );
   const { dragging, at } = useFileDrop(onFiles);
-  // Android: a PDF opened with or shared to ZOOD PDF opens as a document.
-  useEffect(() => onAndroidFiles((files) => services.dropFiles(files, 'open')), [services]);
+  // Android: a PDF opened with or shared to ZOOD PDF opens as a document, with quick options over it.
+  const { arrived, putAway } = useArrivals();
   const split = state.document !== null && !services.dropClaimed;
   const intent = intentAt(at, openZone);
   useEffect(() => {
@@ -129,6 +137,9 @@ export function Shell() {
   // The Workbench look's Home tab: the home screen over the open documents.
   const homeOver = state.view === 'viewer' && state.homeShown;
   const isViewer = state.view === 'viewer' && !homeOver;
+  // Tabs none of which could be shown (their network drive is not connected
+  // yet): over the home screen, or there is nothing to choose them again by.
+  const tabsShown = isViewer || (state.document === null && services.tabs.length > 0);
   // EmbedPDF shows the document (ADR-0007); Warraq's own viewer takes over in
   // Edit text, where its paragraph and add-text overlays are the point.
   const warraqView = isViewer && !services.embedShowing;
@@ -162,10 +173,10 @@ export function Shell() {
           </>
         ) : (
           <>
-            {isViewer && place === 'top' && <TabBar />}
+            {tabsShown && place === 'top' && <TabBar />}
             {/* The home screen has its own top bar; the macOS app keeps this strip as its title bar. */}
             {(isViewer || hasNativeMenuBar()) && <Toolbar />}
-            {isViewer && place === 'toolbar' && <TabBar />}
+            {tabsShown && place === 'toolbar' && <TabBar />}
           </>
         )}
         {warraqView && !organizing && state.find.open && <FindBar />}
@@ -186,10 +197,14 @@ export function Shell() {
             </button>
           </div>
         )}
+        <FailureNotices />
+        <OpenCopyNotice />
+        <TookTooNotice />
         <HistoryEffects />
         <FontNotice />
         <UpdateBanner />
         <SignatureBanner />
+        {isViewer && arrived && !warraqView && services.embedRegistry && <QuickOptionsBar onClose={putAway} />}
         {state.loadingName && (
           <div className="banner" role="status">
             <Icon of={Loader} className="spin" />
@@ -205,7 +220,7 @@ export function Shell() {
         )}
         <div className="shell-body" data-tool={state.rightPane.activeTool ?? undefined}>
           {/* Down the side, as a browser's vertical tabs: the leading edge, before every pane. */}
-          {place === 'side' && (isViewer || workbench) && <TabBar vertical />}
+          {place === 'side' && (tabsShown || workbench) && <TabBar vertical />}
           {/* Workbench: the tools down the leading side, the document's panes on the trailing one. */}
           {workbench && inspector && (
             <>
@@ -227,6 +242,8 @@ export function Shell() {
               <div className="embed-host" hidden={warraqView || homeOver} ref={setEmbedHost}>
                 <EmbedReadAloudHighlight host={embedHost} registry={services.embedRegistry} />
                 <EmbedPageMenu host={embedHost} pageCount={state.document?.pageCount ?? 0} />
+                <EmbedTextMenu host={embedHost} registry={services.embedRegistry} />
+                <EmbedTextLayer host={embedHost} registry={services.embedRegistry} />
                 <EmbedViewer
                   bytes={services.documentBytes}
                   name={state.document?.name ?? 'document.pdf'}
@@ -237,6 +254,8 @@ export function Shell() {
                   onRegistry={services.attachEmbed}
                   onError={services.viewFailed}
                   onOpened={services.embedOpened}
+                  onSettled={services.embedSettled}
+                  onLoaded={services.embedLoaded}
                 />
               </div>
             )}
@@ -291,7 +310,7 @@ export function Shell() {
         <RemoteLayer />
         {state.toast && (
           <div key={state.toast.nonce} ref={glass} className="toast" role="status">
-            {t(state.toast.key)}
+            {t(state.toast.key, state.toast.params)}
           </div>
         )}
         {dragging && !split && (

@@ -15,6 +15,7 @@ import {
   openPdf,
   test,
   useAction,
+  typeAnswer,
 } from './helpers';
 
 /** Clicks Save and returns the bytes of the file the person would get. */
@@ -23,7 +24,8 @@ async function save(page: Page): Promise<{ path: string; text: string }> {
     page.waitForEvent('download'),
     page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
   ]);
-  const path = `test-results/saved-${download.suggestedFilename()}`;
+  // A folder of the test's own: three specs saved under one name, and side by side one read another's file (2026-12-31).
+  const path = test.info().outputPath(download.suggestedFilename());
   await download.saveAs(path);
   return { path, text: readFileSync(path).toString('latin1') };
 }
@@ -141,8 +143,7 @@ test.describe('each tool changes the file, not just the screen', () => {
     // EmbedPDF draws each field as a real input named after it — not the first
     // input in the viewer, which is its zoom box.
     const field = page.locator('embedpdf-container input[name="Text2"]');
-    await field.click();
-    await field.fill('Warraq 123');
+    await typeAnswer(field, 'Warraq 123');
     await field.press('Tab');
     const saved = await save(page);
     await page.goto('/');
@@ -174,9 +175,8 @@ test.describe('each tool changes the file, not just the screen', () => {
     // It opens on filling the fields, and says so (owner's review, 2026-11-15).
     await expect(action(page, 'Fill form fields')).toHaveAttribute('aria-pressed', 'true');
     const field = page.locator('embedpdf-container input[name="Text3"]');
-    await field.click();
     const value = 'مرحبا بالعالم';
-    await field.fill(value);
+    await typeAnswer(field, value);
     await field.press('Tab');
     // Left, the field still shows its Arabic: PDFium's own picture of it,
     // drawn in a font with no Arabic, used to show it empty until reopened.

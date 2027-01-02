@@ -249,10 +249,12 @@ describe('Ask ZOOD settings', () => {
       host.out.length = 0;
       for (const heard of listeners) heard({ key: 'warraq.ask' } as StorageEvent);
       await Promise.resolve();
-      expect(host.calls).toEqual(['ai_struck']);
+      // What an earlier test stored may reach the host meanwhile (`page_keep`): not this test's matter.
+      const asked = () => host.calls.filter((one) => one !== 'page_keep');
+      expect(asked()).toEqual(['ai_struck']);
       for (const heard of listeners) heard({ key: 'warraq.ask.struckChanged' } as StorageEvent);
       await vi.waitFor(() => expect(defaultBrainFor(16).id).toBe('qwen3.5-4b'));
-      expect(host.calls).toEqual(['ai_struck', 'ai_struck']);
+      expect(asked()).toEqual(['ai_struck', 'ai_struck']);
       stop();
       expect(listeners).toEqual([]);
     } finally {

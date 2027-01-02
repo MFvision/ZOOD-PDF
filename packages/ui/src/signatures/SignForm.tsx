@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FileDown, FolderOpen, KeyRound, ListChecks, Loader, PenLine, Trash2, Usb } from 'lucide-react';
+import { FileButton } from '../components/FileButton';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { isTauriHost, pickModulePath, pkcs11Certificates, pkcs11Sign } from '../core/host-tauri';
@@ -170,7 +171,7 @@ export function SignForm({ onSigned }: { onSigned: () => void }) {
       }
       const result = reply.json.done ? reply.blobs[0] : await withTimestamp(services.client, reply, authority);
       if (!result) throw new Error('E_SIGN: no file');
-      await services.replaceFile(result);
+      await services.replaceFile(result, bytes);
       refresh();
       setSigned(true);
       dispatch({ type: 'TOAST', key: 'signatures.saveToKeep' });
@@ -181,8 +182,7 @@ export function SignForm({ onSigned }: { onSigned: () => void }) {
     }
   };
 
-  const chooseImage = async (file: File | undefined) => {
-    if (!file) return;
+  const chooseImage = async (file: File) => {
     try {
       setImage(await decodeSignatureImage(file));
     } catch {
@@ -214,24 +214,15 @@ export function SignForm({ onSigned }: { onSigned: () => void }) {
       {source === 'file' ? (
         <fieldset>
           <legend>{t('signatures.sign.certificate')}</legend>
-          <label className="field">
-            <span>{t('signatures.sign.p12')}</span>
-            <input
-              type="file"
-              accept=".p12,.pfx,application/x-pkcs12"
-              onChange={async (event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                setIdentity(null);
-                if (file) setP12({ name: file.name, bytes: await file.arrayBuffer() });
-              }}
-            />
-          </label>
-          {p12 && (
-            <p className="tool-panel-note" dir="auto">
-              {p12.name}
-            </p>
-          )}
+          <FileButton
+            label={t('signatures.sign.p12')}
+            accept=".p12,.pfx,application/x-pkcs12"
+            chosen={p12?.name}
+            onFile={async (file) => {
+              setIdentity(null);
+              setP12({ name: file.name, bytes: await file.arrayBuffer() });
+            }}
+          />
           <label className="field">
             <span>{t('signatures.sign.p12Password')}</span>
             <input
@@ -359,10 +350,7 @@ export function SignForm({ onSigned }: { onSigned: () => void }) {
               </select>
             </label>
             <RectPicker page={page} rect={rect} onRect={setRect} />
-            <label className="field">
-              <span>{t('signatures.sign.image')}</span>
-              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void chooseImage(event.target.files?.[0])} />
-            </label>
+            <FileButton label={t('signatures.sign.image')} accept="image/png,image/jpeg,image/webp" onFile={(file) => void chooseImage(file)} />
             {image && (
               <div className="tool-actions">
                 <IconButton label={t('signatures.sign.removeImage')} icon={<Icon of={Trash2} />} showLabel onClick={() => setImage(null)} />

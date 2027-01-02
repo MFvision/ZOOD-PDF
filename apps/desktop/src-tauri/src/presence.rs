@@ -14,7 +14,7 @@
 //! Files dropped on it are sorted (`sort.rs`).
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,8 @@ pub const BUBBLE_LABEL: &str = "ask-bubble";
 const FILE: &str = "presence.json";
 /// The bubble's side, in the window's own units.
 const BUBBLE_SIDE: f64 = 64.0;
+/// How far in from the right edge of the screen a new bubble sits, in points.
+const BUBBLE_MARGIN: f64 = 16.0;
 
 pub const TRAY_ASK: &str = "tray-ask";
 pub const TRAY_SETTINGS: &str = "tray-settings";
@@ -48,6 +50,10 @@ pub struct Presence {
 
 static BUBBLE: AtomicBool = AtomicBool::new(false);
 static SETTINGS: Mutex<Option<Presence>> = Mutex::new(None);
+/// Steps of the bubble's drags, and whether a thread waits for them to end.
+static MOVES: AtomicU64 = AtomicU64::new(0);
+static WRITING_PLACE: AtomicBool = AtomicBool::new(false);
+const PLACE_STILL: std::time::Duration = std::time::Duration::from_millis(300);
 
 fn file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     let dir = app.path().app_data_dir().ok()?;
@@ -69,15 +75,47 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> Presence {
     read
 }
 
-fn store<R: Runtime>(app: &AppHandle<R>, presence: &Presence) {
+/// In force now, and kept for the next run. The error is for the command to
+/// hand to the interface: this one used to be only logged, so a bubble turned
+/// on read as done and was gone at the next start.
+fn store<R: Runtime>(app: &AppHandle<R>, presence: &Presence) -> Result<(), String> {
     if let Ok(mut kept) = SETTINGS.lock() {
         *kept = Some(presence.clone());
     }
-    if let (Some(path), Ok(bytes)) = (file(app), serde_json::to_vec(presence)) {
-        if let Err(e) = std::fs::write(&path, bytes) {
-            debug_log(format!("presence: {}: {e}", path.display()));
-        }
+    let path = file(app).ok_or("E_IO: no data folder")?;
+    let bytes = serde_json::to_vec(presence).map_err(|e| format!("E_IO: {e}"))?;
+    crate::save::keep(&path, &bytes)
+}
+
+/// Where the bubble was dragged to. A drag tells of every step it takes, and
+/// a whole, flushed write for each would hold the window back: the place is in
+/// force at once and written when it has been still for a moment.
+fn moved<R: Runtime>(app: &AppHandle<R>, at: (i32, i32)) {
+    let mut presence = load(app);
+    presence.at = Some(at);
+    if let Ok(mut kept) = SETTINGS.lock() {
+        *kept = Some(presence);
     }
+    let step = MOVES.fetch_add(1, Ordering::Relaxed) + 1;
+    if WRITING_PLACE.swap(true, Ordering::AcqRel) {
+        return; // The one already waiting sees this step.
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut seen = step;
+        loop {
+            std::thread::sleep(PLACE_STILL);
+            let now = MOVES.load(Ordering::Relaxed);
+            if now == seen {
+                break;
+            }
+            seen = now;
+        }
+        WRITING_PLACE.store(false, Ordering::Release);
+        if let Err(e) = store(&app, &load(&app)) {
+            debug_log(format!("presence: {e}"));
+        }
+    });
 }
 
 /// The tray menu's words, in the app's language.
@@ -168,7 +206,9 @@ pub fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
         open_settings(app);
     } else if id == TRAY_BUBBLE {
         let on = !BUBBLE.load(Ordering::Relaxed);
-        set_bubble(app, on);
+        if let Err(e) = set_bubble(app, on) {
+            debug_log(format!("presence: {e}"));
+        }
     } else if let Some(index) = id.strip_prefix(TRAY_RECENT) {
         let Some(entry) = index
             .parse::<usize>()
@@ -205,11 +245,11 @@ fn open_settings<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// The bubble on or off, kept for the next run, and the tray's check with it.
-pub fn set_bubble<R: Runtime>(app: &AppHandle<R>, on: bool) {
+pub fn set_bubble<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String> {
     BUBBLE.store(on, Ordering::Relaxed);
     let mut presence = load(app);
     presence.bubble = on;
-    store(app, &presence);
+    let kept = store(app, &presence);
     if on {
         show_bubble(app);
     } else if let Some(window) = app.get_webview_window(BUBBLE_LABEL) {
@@ -217,6 +257,7 @@ pub fn set_bubble<R: Runtime>(app: &AppHandle<R>, on: bool) {
     }
     refresh_tray(app);
     let _ = app.emit("presence://changed", &presence);
+    kept
 }
 
 /// The tray menu again: a recent file opened, the bubble switched, the language changed.
@@ -226,17 +267,35 @@ pub fn refresh_tray<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Where a new bubble goes: the right edge of the main screen, a third down.
-fn first_place<R: Runtime>(app: &AppHandle<R>) -> Option<(i32, i32)> {
-    let monitor = app.primary_monitor().ok().flatten()?;
-    let scale = monitor.scale_factor();
-    let side = (BUBBLE_SIDE * scale) as i32;
-    let position = monitor.position();
-    let size = monitor.size();
-    Some((
-        position.x + size.width as i32 - side - (16.0 * scale) as i32,
-        position.y + size.height as i32 / 3,
-    ))
+/// Puts the bubble where it was left, if a screen still holds that place,
+/// else on the right edge of the main screen, a third down. Sized and placed
+/// through `geometry.rs` for the screen it goes on: its size was given in
+/// points by the scale of wherever the window waited, and its place in real
+/// pixels, which a Mac turned to points by the scale of the wrong screen.
+fn place_bubble<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
+    use crate::geometry;
+    let side = (BUBBLE_SIDE, BUBBLE_SIDE);
+    let monitors = app.available_monitors().unwrap_or_default();
+    let kept = load(app).at.and_then(|at| {
+        let place = geometry::kept_place(
+            at,
+            &geometry::monitors_of(&monitors),
+            geometry::Units::native(),
+        )?;
+        let screen = monitors
+            .iter()
+            .map(geometry::screen_of)
+            .find(|screen| geometry::is_on(screen, place.0, place.1))?;
+        Some((place, geometry::sized(side, &screen)))
+    });
+    let first = || {
+        let screen = geometry::screen_of(&app.primary_monitor().ok().flatten()?);
+        let size = geometry::sized(side, &screen);
+        Some((geometry::right_edge(size, &screen, BUBBLE_MARGIN), size))
+    };
+    if let Some((at, size)) = kept.or_else(first) {
+        geometry::place(window, at, size);
+    }
 }
 
 fn show_bubble<R: Runtime>(app: &AppHandle<R>) {
@@ -277,10 +336,7 @@ fn show_bubble<R: Runtime>(app: &AppHandle<R>) {
         crate::parked::made(&window);
         // Windows widened it to that smallest width while making it, before
         // the size above applied: square again now that it does.
-        let _ = window.set_size(tauri::LogicalSize::new(BUBBLE_SIDE, BUBBLE_SIDE));
-        if let Some((x, y)) = load(&handle).at.or_else(|| first_place(&handle)) {
-            let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-        }
+        place_bubble(&handle, &window);
         crate::ask::notch::above_menu_bar(&window);
         let kept = handle.clone();
         window.on_window_event(move |event| {
@@ -289,9 +345,7 @@ fn show_bubble<R: Runtime>(app: &AppHandle<R>) {
                 if crate::parked::is_away(at.x, at.y) {
                     return;
                 }
-                let mut presence = load(&kept);
-                presence.at = Some((at.x, at.y));
-                store(&kept, &presence);
+                moved(&kept, (at.x, at.y));
             }
         });
         let _ = window.show();
@@ -343,21 +397,22 @@ pub fn presence_configure<R: Runtime>(
     app: AppHandle<R>,
     bubble: Option<bool>,
     lang: Option<String>,
-) -> Presence {
+) -> Result<Presence, String> {
+    let mut kept = Ok(());
     if let Some(lang) = lang.filter(|l| l == "ar" || l == "en") {
         let mut presence = load(&app);
         if presence.lang != lang {
             presence.lang = lang;
-            store(&app, &presence);
+            kept = store(&app, &presence);
             refresh_tray(&app);
         }
     }
     if let Some(on) = bubble {
         if on != BUBBLE.load(Ordering::Relaxed) {
-            set_bubble(&app, on);
+            kept = kept.and(set_bubble(&app, on));
         }
     }
-    presence_settings(app)
+    kept.map(|()| presence_settings(app))
 }
 
 #[cfg(test)]

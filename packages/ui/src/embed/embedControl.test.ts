@@ -1,7 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { DESKTOP_CANNOT, WARRAQ_OWNS, addRedactionMarks, disabledCategories, selectPageText, unionBox, watchToggles } from './embedControl';
+import { DESKTOP_CANNOT, WARRAQ_OWNS, addRedactionMarks, applyRedactionsWith, disabledCategories, unionBox, watchToggles, watchZoom, whenLaidOut } from './embedControl';
+import type { EmbedZoom } from './embedControl';
 import type { ViewToggles } from './embedControl';
+
+describe('applying redactions in the EmbedPDF view', () => {
+  class Plugin {
+    applyAllRedactionsAnnotationMode(_documentId: string): unknown {
+      return 'by PDFium';
+    }
+    applyRedactionAnnotationMode(_documentId: string, _document: unknown, _page: unknown, _id: string): unknown {
+      return 'by PDFium';
+    }
+  }
+  const viewer = (pendingCount: number) => {
+    const plugin = Object.assign(new Plugin(), { provides: () => ({ forDocument: () => ({ getState: () => ({ pendingCount }) }) }) });
+    return { plugin, registry: { getPlugin: () => plugin } as unknown as PluginRegistry };
+  };
+  const outcome = (task: unknown) => (task as { toPromise(): Promise<boolean> }).toPromise();
+
+  it('asks for all of them, or for the one a button stands beside, and never PDFium', async () => {
+    const { plugin, registry } = viewer(2);
+    const asked: unknown[] = [];
+    const stop = applyRedactionsWith(registry, async (documentId, names) => asked.push([documentId, names]) > 0);
+    await expect(outcome(plugin.applyAllRedactionsAnnotationMode('doc-1'))).resolves.toBe(true);
+    await expect(outcome(plugin.applyRedactionAnnotationMode('doc-1', {}, {}, 'mark-7'))).resolves.toBe(true);
+    expect(asked).toEqual([['doc-1', null], ['doc-1', ['mark-7']]]);
+    stop();
+    expect(plugin.applyAllRedactionsAnnotationMode('doc-1')).toBe('by PDFium');
+  });
+
+  it('says no when it was not done, so the marks stay, and asks nothing when none waits', async () => {
+    const { plugin, registry } = viewer(1);
+    applyRedactionsWith(registry, async () => false);
+    await expect(outcome(plugin.applyAllRedactionsAnnotationMode('doc-1'))).rejects.toBeTruthy();
+    applyRedactionsWith(registry, () => Promise.reject(new Error('closed')));
+    await expect(outcome(plugin.applyRedactionAnnotationMode('doc-1', {}, {}, 'mark-7'))).rejects.toBeTruthy();
+    const none = viewer(0);
+    let asked = 0;
+    applyRedactionsWith(none.registry, async () => (asked += 1) > 0);
+    await expect(outcome(none.plugin.applyAllRedactionsAnnotationMode('doc-1'))).resolves.toBe(true);
+    expect(asked).toBe(0);
+  });
+});
 
 describe('search-and-redact marks in the EmbedPDF view', () => {
   it('one pending text mark per match, over exactly its glyph boxes', () => {
@@ -106,34 +147,104 @@ describe('the toggles the toolbar and the menus show', () => {
   });
 });
 
-describe('Ctrl+A in the page view', () => {
-  const registryWith = (plugins: Record<string, unknown>) =>
-    ({ getPlugin: (id: string) => (id in plugins ? { provides: () => plugins[id] } : null) }) as unknown as PluginRegistry;
-
-  it('selects the whole page on screen (zero-based for EmbedPDF), for Ctrl+C to copy', () => {
-    const ranges: unknown[] = [];
-    const registry = registryWith({
-      scroll: { getMetrics: () => ({ currentPage: 3, visiblePages: [2, 3] }), getCurrentPage: () => 3 },
-      selection: {
-        setSelection: (range: unknown) => {
-          ranges.push(range);
-          return { wait: () => undefined };
+describe('a document EmbedPDF is still laying out', () => {
+  /** EmbedPDF's viewport as far as Warraq asks: which documents its zoom plugin still holds back. */
+  const viewport = (held: Set<string>, open: Set<string>) => {
+    const listeners = new Set<() => void>();
+    let last = false;
+    return {
+      plugin: {
+        hasGate: (key: string, id: string) => {
+          if (!open.has(id)) throw new Error(`Viewport state not found for document: ${id}`);
+          return key === 'zoom' && held.has(id);
+        },
+        // A new listener is told the last change at once, as EmbedPDF's does.
+        onGateChange: (listener: () => void) => {
+          listeners.add(listener);
+          if (last) listener();
+          return () => listeners.delete(listener);
         },
       },
-    });
-    expect(selectPageText(registry)).toBe(true);
-    expect(ranges).toEqual([{ start: { page: 2, index: 0 }, end: { page: 2, index: Number.MAX_SAFE_INTEGER } }]);
+      change: () => {
+        last = true;
+        for (const listener of [...listeners]) listener();
+      },
+      listeners,
+    };
+  };
+  const registryOf = (plugins: Record<string, unknown>) => ({ getPlugin: (id: string) => (plugins[id] ? { provides: () => plugins[id] } : null) }) as unknown as PluginRegistry;
+  const settledIn = async (promise: Promise<boolean>) => Promise.race([promise, new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 5))]);
+
+  it('is waited for until its first zoom is set, however long the load takes', async () => {
+    const held = new Set(['doc-1', 'doc-2']);
+    const view = viewport(held, new Set(['doc-1', 'doc-2']));
+    const laidOut = whenLaidOut(registryOf({ viewport: view.plugin }), 'doc-1');
+    expect(await settledIn(laidOut)).toBe('waiting');
+    // Another document is let go: not this one.
+    held.delete('doc-2');
+    view.change();
+    expect(await settledIn(laidOut)).toBe('waiting');
+    held.delete('doc-1');
+    view.change();
+    expect(await laidOut).toBe(true);
+    expect(view.listeners.size, 'it stops listening').toBe(0);
   });
 
-  it('does nothing, and says so, without a selection plugin or a page', () => {
-    expect(selectPageText(registryWith({ scroll: { getMetrics: () => ({ currentPage: 1, visiblePages: [1] }) } }))).toBe(false);
-    expect(
-      selectPageText(
-        registryWith({
-          scroll: { getMetrics: () => { throw new Error('no document'); }, getCurrentPage: () => 0 },
-          selection: { setSelection: () => ({ wait: () => undefined }) },
-        }),
-      ),
-    ).toBe(false);
+  it('is not waited for once it is laid out, or when the viewer holds nothing back', async () => {
+    const view = viewport(new Set(), new Set(['doc-1']));
+    expect(await whenLaidOut(registryOf({ viewport: view.plugin }), 'doc-1')).toBe(true);
+    expect(view.listeners.size).toBe(0);
+    expect(await whenLaidOut(registryOf({}), 'doc-1')).toBe(true);
+    // Nor a viewer whose viewport has no such hold to ask about.
+    expect(await whenLaidOut(registryOf({ viewport: {} }), 'doc-1')).toBe(true);
+  });
+
+  it('says so when the document is closed before it was laid out', async () => {
+    const open = new Set(['doc-1']);
+    const view = viewport(new Set(['doc-1']), open);
+    const laidOut = whenLaidOut(registryOf({ viewport: view.plugin }), 'doc-1');
+    open.delete('doc-1');
+    view.change();
+    expect(await laidOut).toBe(false);
+    expect(view.listeners.size).toBe(0);
+    // Asked about a document already gone: the same, at once.
+    expect(await whenLaidOut(registryOf({ viewport: view.plugin }), 'doc-9')).toBe(false);
+    // And one let go by the change a new listener is told of at once.
+    const again = viewport(new Set(['doc-2']), new Set(['doc-2']));
+    again.change();
+    expect(await settledIn(whenLaidOut(registryOf({ viewport: again.plugin }), 'doc-2'))).toBe('waiting');
+    expect(again.listeners.size).toBe(1);
+  });
+
+  it('the zoom that is followed says which document it is the zoom of', () => {
+    let onZoom: (event: { documentId?: string; newZoom: number; level: unknown }) => void = () => {};
+    let onActive: () => void = () => {};
+    let active: string | null = 'doc-1';
+    const plugins: Record<string, unknown> = {
+      zoom: {
+        getState: () => ({ zoomLevel: 'fit-page', currentZoomLevel: 0.9 }),
+        onZoomChange: (listener: typeof onZoom) => {
+          onZoom = listener;
+          return () => {};
+        },
+      },
+      'document-manager': {
+        getActiveDocumentId: () => active,
+        onActiveDocumentChanged: (listener: () => void) => {
+          onActive = listener;
+          return () => {};
+        },
+      },
+    };
+    const seen: [EmbedZoom, string | null][] = [];
+    watchZoom(registryOf(plugins), (zoom, id) => seen.push([zoom, id]));
+    expect(seen).toEqual([[{ scale: 0.9, mode: 'fit-page' }, 'doc-1']]);
+    onZoom({ documentId: 'doc-2', newZoom: 1.5, level: 1.5 });
+    active = 'doc-2';
+    onActive();
+    expect(seen.slice(1)).toEqual([
+      [{ scale: 1.5, mode: 'custom' }, 'doc-2'],
+      [{ scale: 0.9, mode: 'fit-page' }, 'doc-2'],
+    ]);
   });
 });

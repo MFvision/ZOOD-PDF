@@ -20,8 +20,12 @@ pub mod cloud;
 pub mod core_bridge;
 pub mod decide;
 pub mod doc_window;
+pub mod drives;
+pub mod ending;
 pub mod fonts;
 pub mod geometry;
+pub mod kept;
+pub mod kept_page;
 pub mod library;
 pub mod lnk;
 pub mod menu;
@@ -35,6 +39,7 @@ pub mod print;
 pub mod profile;
 pub mod putaway;
 pub mod quick;
+pub mod quick_view;
 pub mod quit;
 pub mod recent;
 pub mod remote;
@@ -49,6 +54,7 @@ pub mod signing;
 pub mod sort;
 pub mod speech;
 pub mod stall;
+mod starting;
 pub mod system;
 pub mod updates;
 
@@ -119,6 +125,17 @@ fn files_in_args<R: Runtime>(
 /// files go to the window already open, which comes to the front, and the
 /// second process exits (tauri-plugin-single-instance).
 fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
+    // Several PDFs chosen together with ZOOD closed: the other starts come
+    // while this one is still making its window (src/starting.rs). `setup`
+    // takes them when it is done.
+    let Some((args, cwd)) = EARLY.keep((args, cwd)) else {
+        core_bridge::debug_log("second launch: kept until this copy is ready");
+        return;
+    };
+    // Handed over in the instant ZOOD ends: a new start sees to it.
+    let Some(coming) = ending::arrived(app, &args, &cwd) else {
+        return;
+    };
     let cwd = PathBuf::from(cwd);
     // A quick tool picked in the file manager: a small window of its own,
     // not the editor (src/quick.rs).
@@ -128,8 +145,14 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
         quick::request(app, request);
         return;
     }
+    let background = args.iter().skip(1).any(|a| a == ring::BACKGROUND_FLAG);
     let files = files_in_args(app, args.into_iter().map(Into::into), Some(&cwd));
     core_bridge::debug_log(format!("second launch files = {files:?}"));
+    // The sign-in start, when a copy already runs: nothing to show.
+    if !open_queue::editor_for_second_launch(background, files.len()) {
+        ring::log("second launch: in the background, with no files; nothing shown");
+        return;
+    }
     ring::log(&format!(
         "second launch: {} files for the editor",
         files.len()
@@ -144,17 +167,18 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
     // then opened nothing.
     let app = app.clone();
     std::thread::spawn(move || {
-        if quick::show_editor(&app).is_none() {
+        let _coming = coming;
+        if !quick::show_editor(&app) {
             ring::log("second launch: the editor window could not open");
         }
         announce_open(&app);
     });
 }
 
-/// Set once `setup` has run: the editor window and the file scope are ready.
-/// A PDF opened from Finder that launches the app arrives before then
-/// (macOS sends it while the app is still starting), and must only wait.
-static SET_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Starts that came before `setup` had run: until then the editor window and
+/// the file scope are not ready, and a PDF opened from Finder that launches the
+/// app (macOS sends it while the app is still starting) must only wait.
+static EARLY: starting::Early<(Vec<String>, String)> = starting::Early::new();
 
 /// PDFs opened from Finder — double-clicked, "Open With", dropped on the Dock
 /// icon. macOS hands them over as `RunEvent::Opened` (an Apple Event), never
@@ -172,11 +196,11 @@ fn opened_from_finder<R: Runtime>(app: &AppHandle<R>, urls: &[tauri::Url]) {
     wait_for_editor(app, &files, None);
     // Still starting: `setup` lets the file be read, shows the editor, and
     // the page takes what waits when it boots.
-    if !SET_UP.load(std::sync::atomic::Ordering::SeqCst) {
+    if !EARLY.is_ready() {
         return;
     }
     allow_waiting(app, &files);
-    if quick::show_editor(app).is_none() {
+    if !quick::show_editor(app) {
         ring::log("finder opened: the editor window could not open");
     }
     announce_open(app);
@@ -263,19 +287,20 @@ fn open_requests<R: Runtime>(
     window: tauri::WebviewWindow<R>,
     state: State<'_, open_queue::OpenQueue>,
 ) -> Vec<open_queue::OpenRequest> {
-    // A document window has a file of its own (doc_window.rs).
-    if doc_window::is_doc_window(window.label()) {
-        return doc_window::take(&app, window.label())
-            .map(|path| open_queue::OpenRequest { path, tool: None })
-            .into_iter()
-            .collect();
-    }
-    // Only the editor takes them: a quick window or the ring asking by
-    // mistake must not swallow a file meant for it.
-    if window.label() != "main" {
-        return Vec::new();
-    }
-    let waiting = state.take_all();
+    let waiting = match doc_window::taker(window.label()) {
+        // A document window has a file of its own (doc_window.rs).
+        doc_window::Taker::OwnFile => {
+            let own: Vec<_> = doc_window::take(&app, window.label()).into_iter().collect();
+            if !own.is_empty() {
+                core_bridge::debug_log(format!("open requests ({}) = {own:?}", window.label()));
+            }
+            return own;
+        }
+        // Only the editor takes them: a quick window or the ring asking by
+        // mistake must not swallow a file meant for it.
+        doc_window::Taker::Nothing => return Vec::new(),
+        doc_window::Taker::Queue => state.take_all(),
+    };
     core_bridge::debug_log(format!("open requests = {waiting:?}"));
     waiting
 }
@@ -292,23 +317,59 @@ fn ui_log(message: String) {
 /// by `WARRAQ_SELFCHECK` and only with `WARRAQ_DEBUG` set: `ocr` reads the
 /// file with Scan & OCR, `ocr-clean` cleans it up first, `batch:<folder>`
 /// runs a batch over the PDFs in that folder and writes each result beside
-/// its original. It is how recognition and the batch inside this webview —
-/// Tesseract's worker and WebAssembly under the host's security policy, the
-/// batch's reads and writes through this host — are checked from the log,
-/// without a person at the screen. `None` in every ordinary run.
+/// its original, and `open-save:<file>` changes the open document, saves it
+/// to that new file, reads it back and opens it. It is how recognition, the
+/// batch and a save inside this webview — Tesseract's worker and WebAssembly
+/// under the host's security policy, reads and writes through this host —
+/// are checked from the log, without a person at the screen. `None` in every
+/// ordinary run.
 #[tauri::command]
 fn debug_selfcheck<R: Runtime>(app: AppHandle<R>) -> Option<String> {
     std::env::var_os("WARRAQ_DEBUG")?;
     let check = std::env::var("WARRAQ_SELFCHECK").ok()?;
-    if let Some(folder) = check.strip_prefix("batch:") {
+    let allowed = match selfcheck_of(&check)? {
+        SelfCheck::Reading => true,
         // Named by whoever started the check: as if chosen in the panel.
+        SelfCheck::Batch(dir) => {
+            dir.is_dir() && app.fs_scope().allow_directory(&dir, false).is_ok()
+        }
+        // A new file only, in a folder that is there: the check never writes
+        // over a file that exists.
+        SelfCheck::OpenSave(file) => {
+            file.parent().is_some_and(|dir| dir.is_dir())
+                && !file.exists()
+                && app.fs_scope().allow_file(&file).is_ok()
+        }
+    };
+    allowed.then_some(check)
+}
+
+/// What `WARRAQ_SELFCHECK` asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum SelfCheck {
+    /// `ocr`, `ocr-clean`: nothing more is let in.
+    Reading,
+    /// `batch:<folder>`: that folder is let be read and written.
+    Batch(PathBuf),
+    /// `open-save:<file>`: that one file, a PDF by name, is let be written.
+    OpenSave(PathBuf),
+}
+
+/// Reads `WARRAQ_SELFCHECK`. Paths must be absolute, and a save's target
+/// named as a PDF; anything else is no check at all.
+fn selfcheck_of(check: &str) -> Option<SelfCheck> {
+    if let Some(folder) = check.strip_prefix("batch:") {
         let dir = PathBuf::from(folder);
-        let allowed = dir.is_absolute()
-            && dir.is_dir()
-            && app.fs_scope().allow_directory(&dir, false).is_ok();
-        return allowed.then_some(check);
+        return dir.is_absolute().then_some(SelfCheck::Batch(dir));
     }
-    matches!(check.as_str(), "ocr" | "ocr-clean").then_some(check)
+    if let Some(file) = check.strip_prefix("open-save:") {
+        let file = PathBuf::from(file);
+        let pdf = file
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
+        return (file.is_absolute() && pdf).then_some(SelfCheck::OpenSave(file));
+    }
+    matches!(check, "ocr" | "ocr-clean").then_some(SelfCheck::Reading)
 }
 
 /// Opens a web or e-mail address in the system's browser or mail app, once
@@ -367,7 +428,7 @@ fn read_file_bytes<R: Runtime>(
             path.display()
         ));
     }
-    if !app.fs_scope().is_allowed(&path) {
+    if !session::is_chosen(&app, &path) {
         let refused = format!(
             "E_SCOPE: {} was not chosen through the file dialog or dropped on the window",
             path.display()
@@ -386,7 +447,30 @@ fn read_file_bytes<R: Runtime>(
             Err(e) => e.clone(),
         }
     ));
+    // "No such file", for a file whose whole drive is not connected.
+    let read = read.map_err(|e| {
+        if drives::Drives::default().away(&path) {
+            format!("E_AWAY: the drive of {} is not connected", path.display())
+        } else {
+            e
+        }
+    });
     read.map(tauri::ipc::Response::new)
+}
+
+/// Takes the folder the app was started in off the places Windows looks for a
+/// library in. Windows starts an app in the folder of the file that was double
+/// clicked, and a library that is asked for by its name and is nowhere else
+/// would be taken from there: from beside a PDF somebody sent (2027-01-01).
+/// The app's own folder and Windows' own stay. A Mac does not look there for
+/// an app that names its libraries in full, as this one does.
+fn forget_the_start_folder() {
+    #[cfg(windows)]
+    // SAFETY: an empty text, its closing zero alone, is what the call takes
+    // for this. It fails only for a text that is no path.
+    unsafe {
+        windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW(&0);
+    }
 }
 
 /// Builds and runs the Tauri application. On iOS and Android (Tauri 2's
@@ -394,6 +478,9 @@ fn read_file_bytes<R: Runtime>(
 /// point, as `main` is on the desktop.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    forget_the_start_folder();
+    // Until this start is the app, or has handed its files to the one that is.
+    let turn = starting::turn();
     tauri::Builder::default()
         // First, so a second launch hands its file over before anything else
         // of it starts.
@@ -409,6 +496,7 @@ pub fn run() {
         // sends it, Tauri's default menu stands in.
         .manage(menu::MenuState::default())
         .manage(quit::OpenState::default())
+        .manage(quit::TypingState::default())
         // Files opened from outside wait here (src/open_queue.rs). Made with
         // the app, before `setup`: macOS hands over a PDF that launched the
         // app before `setup` runs, and a quick "Sign" this run started for
@@ -428,13 +516,16 @@ pub fn run() {
         .manage(saved_signatures::SavedSignaturesState::default())
         .manage(fonts::FontState::default())
         .manage(recent::RecentState::default())
+        .manage(kept_page::KeptPageState::default())
         .manage(session::SessionState::default())
         .manage(places::PlacesState::default())
         .manage(updates::UpdateState::default())
         .manage(updates::UnsavedState::default())
+        .manage(quit::AskingState::default())
         .manage(remote::RemoteState::default())
         .manage(remote::twin::TwinState::default())
         .manage(ask::AskState::default())
+        .manage(ask::talk::TalkState::default())
         .on_menu_event(|app, event| match event.id().as_ref() {
             ring::TRAY_OPEN => {
                 quick::show_editor(app);
@@ -448,9 +539,13 @@ pub fn run() {
         })
         // Points warraq-render at the bundled PDFium and starts the core thread
         // before the window can invoke anything (see `core_bridge`).
-        .setup(|app| {
+        .setup(move |app| {
+            turn.over();
             // First: what holds the main thread up is written down (src/stall.rs).
             stall::start(app.handle());
+            // Before any window is made: what its page stored just before ZOOD
+            // was ended by force (src/kept_page.rs).
+            app.handle().plugin(kept_page::hand_over(app.handle()))?;
             // Before any model works in this run: whether the last one ended in
             // the middle of a model's work (src/ai_health.rs).
             if let Ok(dir) = app.path().app_data_dir() {
@@ -496,37 +591,51 @@ pub fn run() {
             if hidden {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
+            app.manage(doc_window::DocWindowFiles::default());
             let quick = quick::parse(&args, None);
+            let for_quick = quick.is_some();
             let startup = if let Some(request) = quick {
                 core_bridge::debug_log(format!("command line quick = {request:?}"));
                 quick::request(app.handle(), request);
                 Vec::new()
-            } else if hidden {
-                Vec::new()
             } else {
-                quick::show_editor(app.handle());
+                // Also when started in the background: `--background` with a
+                // file named beside it opened nothing.
                 files_in_args(app.handle(), std::env::args_os(), None)
             };
             core_bridge::debug_log(format!("command line files = {startup:?}"));
 
-            app.manage(doc_window::DocWindowFiles::default());
-            if let Some(queue) = app.try_state::<open_queue::OpenQueue>() {
-                for file in &startup {
-                    queue.push(file, None);
-                }
-                // PDFs Finder handed over while the app was starting: readable
-                // now, and the editor shows for them even in a run started in
-                // the background.
-                #[cfg(target_os = "macos")]
-                {
-                    let early = queue.waiting_paths();
-                    allow_waiting(app.handle(), &early);
-                    if hidden && !early.is_empty() {
-                        quick::show_editor(app.handle());
+            // Waiting before the window is made, so its page finds them
+            // when it first asks.
+            let waiting = match app.try_state::<open_queue::OpenQueue>() {
+                Some(queue) => {
+                    for file in &startup {
+                        queue.push(file, None);
                     }
+                    queue.waiting_paths()
                 }
+                None => startup.clone(),
+            };
+            // PDFs Finder handed over while the app was starting wait there
+            // too. They were not named in the arguments: readable from now.
+            #[cfg(target_os = "macos")]
+            allow_waiting(app.handle(), &waiting);
+            // A launch for a quick tool shows its own window only, and one in
+            // the background none, unless files wait: `--background` with a
+            // file named beside it opened nothing, and sat in the tray.
+            let editor = if for_quick {
+                !waiting.is_empty()
+            } else {
+                open_queue::editor_at_start(hidden, waiting.len())
+            };
+            if editor {
+                quick::show_editor(app.handle());
             }
-            SET_UP.store(true, std::sync::atomic::Ordering::SeqCst);
+            // The starts that came meanwhile, in their order: in the queue
+            // before the new window's page first asks for it.
+            for (args, cwd) in EARLY.ready() {
+                second_launch(app.handle(), args, cwd);
+            }
             Ok(())
         })
         .invoke_handler(stall::timed(tauri::generate_handler![
@@ -543,6 +652,7 @@ pub fn run() {
             core_bridge::doc_close,
             core_bridge::doc_page_count,
             core_bridge::doc_page_size,
+            core_bridge::doc_page_sizes,
             core_bridge::doc_render_page,
             core_bridge::doc_extract_text,
             core_bridge::doc_text_lines,
@@ -598,6 +708,7 @@ pub fn run() {
             saved_signatures::saved_signatures_get,
             saved_signatures::saved_signatures_set,
             fonts::font_installed,
+            kept_page::page_keep,
             recent::recent_remember,
             recent::recent_path,
             recent::recent_forget,
@@ -609,6 +720,8 @@ pub fn run() {
             updates::update_install,
             updates::unsaved_report,
             quit::open_report,
+            quit::typing_report,
+            quit::unsaved_answer,
             quit::quit_ask_get,
             quit::quit_ask_set,
             quit::close_words,
@@ -627,6 +740,10 @@ pub fn run() {
             ring::ring_done,
             ring::ring_configure,
             ring::ring_settings,
+            quick_view::peek_current,
+            quick_view::peek_close,
+            quick_view::peek_picture,
+            quick_view::peek_open,
             sort::sort_job,
             sort::sort_look,
             sort::sort_made,
@@ -690,6 +807,7 @@ pub fn run() {
             ask::guide::ask_watch_clicks,
             ask::guide::ask_click,
             ask::book::ask_book,
+            ask::book::ask_document,
             ask::book::ask_command,
             ask::book::ask_command_stop,
             ask::book::ask_relay_reply,
@@ -700,8 +818,13 @@ pub fn run() {
             presence::presence_configure,
             ask::ask_transcribe,
             ask::ask_microphones,
+            ask::talk::talk_listen,
+            ask::talk::talk_stop,
+            ask::talk::talk_drop,
+            ask::talk::talk_transcribe,
             ask::ask_think,
             ask::ask_moment,
+            ask::ask_file_sizes,
             ask::ask_step_tool,
             ask::made::ask_made_check,
             ask::made::ask_made_open,
@@ -720,6 +843,8 @@ pub fn run() {
             ask::web::ask_web_read,
             ask::ask_copy,
             ask::ask_undo,
+            ask::still::ask_stop_acting,
+            ask::still::ask_hear_esc,
             ask::ask_window_png,
             remote::remote_give,
             arrival::arrival_last,
@@ -750,26 +875,27 @@ pub fn run() {
             system::open_default_apps,
         ]))
         .on_window_event(|window, event| {
-            // The last window of a run that is not kept in the background
-            // ends it: the ring's hidden window must not keep it alive.
             // A window with unsaved changes asks before it closes (src/quit.rs).
             if let WindowEvent::CloseRequested { api, .. } = event {
                 quit::close_asking(window, api);
                 return;
             }
+            // The phone remote looks at the document window used last.
+            if let WindowEvent::Focused(true) = event {
+                remote::desk::focused(window.app_handle(), window.label());
+                return;
+            }
             if let WindowEvent::Destroyed = event {
                 let app = window.app_handle();
+                remote::desk::gone(app, window.label());
                 if let Some(bridge) = app.try_state::<core_bridge::CoreBridge>() {
                     bridge.window_closed(window.label());
                 }
                 // A quick tool's window closed by its own button: Ask ZOOD, if it waits on it, is told.
                 quick::window_gone(app, window.label());
-                let others = app.webview_windows().keys().any(|label| {
-                    label != window.label() && label != ring::LABEL && label != sort::ZONE_LABEL
-                });
-                if !others && !ring::background() {
-                    app.exit(0);
-                }
+                // Its chat's microphone closes with it.
+                ask::talk::closed(app, window.label());
+                ending::end_if_done(app, Some(window.label()));
                 return;
             }
             let WindowEvent::DragDrop(drag) = event else {
@@ -898,12 +1024,10 @@ pub fn run() {
         .expect("error while building Warraq")
         .run(|app, event| {
             // Kept ready in the background: closing the last window does not
-            // end the app (the tray's Quit does).
-            if let tauri::RunEvent::ExitRequested {
-                api, code: None, ..
-            } = &event
-            {
-                if ring::background() {
+            // end the app (the tray's Quit does). Nor while the next window
+            // is being made, or was asked for just now (src/ending.rs).
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
+                if !ending::settle(app, *code) {
                     api.prevent_exit();
                 }
             }
@@ -912,8 +1036,6 @@ pub fn run() {
             if let tauri::RunEvent::Opened { urls } = &event {
                 opened_from_finder(app, urls);
             }
-            // The Dock icon clicked when only a quick window was open (or none):
-            // the editor comes.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
                 has_visible_windows: false,
@@ -947,4 +1069,42 @@ pub fn run() {
             }
             let _ = (app, event);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_selfcheck_is_one_of_the_named_ones_or_nothing() {
+        assert_eq!(selfcheck_of("ocr"), Some(SelfCheck::Reading));
+        assert_eq!(selfcheck_of("ocr-clean"), Some(SelfCheck::Reading));
+        for nothing in [
+            "",
+            "save",
+            "open-save",
+            "OCR",
+            "ocr ",
+            "batch",
+            "delete:/tmp",
+        ] {
+            assert_eq!(selfcheck_of(nothing), None, "{nothing:?}");
+        }
+    }
+
+    #[test]
+    fn a_selfcheck_names_absolute_paths_only_and_saves_to_a_pdf_only() {
+        let dir = std::env::temp_dir();
+        let batch = format!("batch:{}", dir.display());
+        assert_eq!(selfcheck_of(&batch), Some(SelfCheck::Batch(dir.clone())));
+        assert_eq!(selfcheck_of("batch:some/folder"), None);
+        let file = dir.join("حفظ selfcheck.PDF");
+        let save = format!("open-save:{}", file.display());
+        assert_eq!(selfcheck_of(&save), Some(SelfCheck::OpenSave(file)));
+        assert_eq!(selfcheck_of("open-save:saved.pdf"), None);
+        let other = format!("open-save:{}", dir.join("saved.docx").display());
+        assert_eq!(selfcheck_of(&other), None);
+        let none = format!("open-save:{}", dir.join("saved").display());
+        assert_eq!(selfcheck_of(&none), None);
+    }
 }

@@ -5,10 +5,10 @@
 //! The reader pairs these with the glyphs it collected: the renderer says
 //! which sequences each glyph was drawn in, and their tags, but not their
 //! properties. Where the order cannot be vouched for, there is no answer.
-use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object};
 
 use crate::document::decode_text_string;
+use crate::lex::Operand;
 use crate::PdfDocument;
 
 /// One `BMC` or `BDC`: its tag, the text its content stands for, and the
@@ -21,6 +21,9 @@ pub struct MarkedSequence {
     /// One of Warraq's own page marks: an `/Artifact` whose properties
     /// carry `/WarraqMark` (see `marks`), not another program's artifact.
     pub warraq_mark: bool,
+    /// The number of the block of text of its own it is (see `blocks`): only
+    /// one in the page's own content, as a form's cannot be held.
+    pub block: Option<u32>,
 }
 
 /// The renderer (hayro, as vendored: `vendor/hayro-interpret/ZOOD-PATCHES.md`)
@@ -31,9 +34,11 @@ pub struct MarkedSequence {
 const MAX_DEPTH: u32 = 24;
 const MAX_FORMS: u32 = 10_000;
 
+/// Through one reference and no further, as the renderer and PDFium read: what
+/// stands behind two is not drawn, so its marks are not to be counted.
 fn resolve<'a>(doc: &'a Document, object: &'a Object) -> &'a Object {
     match object {
-        Object::Reference(id) => doc.get_object(*id).unwrap_or(object),
+        Object::Reference(id) => doc.objects.get(id).unwrap_or(object),
         other => other,
     }
 }
@@ -71,24 +76,31 @@ fn walk<'a>(
     forms: &mut u32,
     out: &mut Vec<MarkedSequence>,
 ) -> Option<()> {
-    for op in Content::decode(content).ok()?.operations {
-        match op.operator.as_str() {
-            "BMC" => out.push(MarkedSequence {
-                tag: op.operands.first()?.as_name().ok()?.to_vec(),
+    // One operation at a time: every reading of a page comes through here,
+    // and all of them at once took fifty times the content's own size.
+    for op in crate::lex::ops(content) {
+        match op.operator.as_slice() {
+            b"BMC" => out.push(MarkedSequence {
+                tag: op.name(0)?.to_vec(),
                 actual_text: None,
                 mcid: None,
                 warraq_mark: false,
+                block: None,
             }),
-            "BDC" => {
-                let tag = op.operands.first()?.as_name().ok()?.to_vec();
+            b"BDC" => {
+                let tag = op.name(0)?.to_vec();
                 if tag == b"OC" {
                     return None;
                 }
+                let written;
                 let properties = match op.operands.get(1)? {
-                    Object::Name(name) => {
+                    (Operand::Name(name), _) => {
                         lookup(doc, resources, b"Properties", name).and_then(|p| p.as_dict().ok())
                     }
-                    other => resolve(doc, other).as_dict().ok(),
+                    (_, range) => {
+                        written = crate::lex::dictionary(content.get(range.clone())?);
+                        written.as_ref()
+                    }
                 };
                 if properties.is_some_and(is_optional_content) {
                     return None;
@@ -102,15 +114,20 @@ fn walk<'a>(
                     .and_then(|m| m.as_i64().ok());
                 let warraq_mark =
                     tag == b"Artifact" && properties.is_some_and(|p| p.has(b"WarraqMark"));
+                let block = properties
+                    .filter(|_| depth == 0 && tag == crate::blocks::TAG)
+                    .and_then(|p| p.get(b"Id").ok()?.as_i64().ok())
+                    .and_then(|id| u32::try_from(id).ok());
                 out.push(MarkedSequence {
                     tag,
                     actual_text,
                     mcid,
                     warraq_mark,
+                    block,
                 });
             }
-            "Do" => {
-                let name = op.operands.first()?.as_name().ok()?;
+            b"Do" => {
+                let name = op.name(0)?;
                 let Some(Object::Stream(form)) = lookup(doc, resources, b"XObject", name) else {
                     continue;
                 };
@@ -155,11 +172,61 @@ fn draw_form<'a>(
     walk(doc, &content, &resources, depth + 1, forms, out)
 }
 
+/// An annotation's flags (ISO 32000-2, table 167), `None` when it says none,
+/// read as the renderer reads them (`annotation_flags` in
+/// `vendor/hayro-interpret`) and as PDFium does: through a reference, but not
+/// through two; a negative number as the bits it stands for; a whole one that
+/// does not fit 32 bits as no flags; and a real cut to its whole part, or to
+/// the most 31 bits hold. Every reader of `/F` asks here. Each
+/// read it alone, and one that did not follow a reference left a paper-only
+/// box out of what was printed (row L28, 2026-12-31).
+pub(crate) fn annotation_flags(doc: &Document, annot: &Dictionary) -> Option<i64> {
+    let written = match annot.get(b"F").ok()? {
+        Object::Reference(id) => doc.objects.get(id)?,
+        own => own,
+    };
+    let number = match written {
+        Object::Integer(whole) => *whole,
+        Object::Real(real) => i64::from(*real as i32),
+        _ => return None,
+    };
+    let bits = u32::try_from(number).or_else(|_| i32::try_from(number).map(|n| n as u32));
+    Some(i64::from(bits.unwrap_or(0)))
+}
+
+/// The appearance an annotation is drawn with, chosen as the renderer chooses
+/// it (`shown_appearance` in `vendor/hayro-interpret`): a check box or radio
+/// button has one for each state. The two must agree, or the marks in a tick
+/// are met by one and not the other, and the page's words are lost.
+fn shown_appearance<'a>(doc: &'a Document, annot: &'a Dictionary) -> Option<&'a lopdf::Stream> {
+    let of = |dict: &'a Dictionary, key: &[u8]| dict.get(key).ok().map(|o| resolve(doc, o));
+    // The one thing read through two references, as the page view reads it
+    // (row L58): the object named may only name another.
+    let pictures = resolve(doc, of(annot, b"AP")?);
+    let normal = of(pictures.as_dict().ok()?, b"N")?;
+    let states = match normal {
+        Object::Stream(only) => return Some(only),
+        other => other.as_dict().ok()?,
+    };
+    let picture = |state: &[u8]| of(states, state).and_then(|o| o.as_stream().ok());
+    if let Some(state) = of(annot, b"AS").and_then(|s| s.as_name().ok()) {
+        return picture(state);
+    }
+    of(annot, b"V")
+        .and_then(|v| v.as_name().ok())
+        .or_else(|| {
+            let field = of(annot, b"Parent")?.as_dict().ok()?;
+            of(field, b"V")?.as_name().ok()
+        })
+        .and_then(picture)
+        .or_else(|| picture(b"Off"))
+}
+
 impl PdfDocument {
     /// Page `index`'s marked-content sequences, in the order a renderer meets
     /// them. `None` when that order cannot be vouched for: optional content,
-    /// forms nested past the renderer's limit, a content stream that does not
-    /// parse.
+    /// forms nested past the renderer's limit, a sequence or a form without
+    /// a name.
     pub fn marked_content(&self, index: usize) -> Option<Vec<MarkedSequence>> {
         let doc = &self.doc;
         let page_id = self.page_id(index).ok()?;
@@ -185,22 +252,13 @@ impl PdfDocument {
             let Ok(annot) = resolve(doc, annot).as_dict() else {
                 continue;
             };
-            // As the renderer: hidden ones, and ones without a place, are not drawn.
-            let flags = annot
-                .get(b"F")
-                .ok()
-                .and_then(|f| f.as_i64().ok())
-                .unwrap_or(0);
-            if flags & 2 != 0 || !annot.has(b"Rect") {
+            // As the renderer: hidden ones, ones kept off the screen, and ones
+            // without a place are not drawn.
+            let flags = annotation_flags(doc, annot).unwrap_or(0);
+            if flags & (2 | 32) != 0 || !annot.has(b"Rect") {
                 continue;
             }
-            let normal = annot
-                .get(b"AP")
-                .ok()
-                .and_then(|ap| resolve(doc, ap).as_dict().ok())
-                .and_then(|ap| ap.get(b"N").ok())
-                .map(|n| resolve(doc, n));
-            if let Some(Object::Stream(form)) = normal {
+            if let Some(form) = shown_appearance(doc, annot) {
                 draw_form(doc, form, &resources, 0, &mut forms, &mut out)?;
             }
         }

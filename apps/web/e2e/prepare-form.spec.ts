@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { chooseTool, corpus, enterEditText, fieldValues, openPdf, test } from './helpers';
+import { chooseTool, corpus, enterEditText, fieldValues, openPdf, test, typeAnswer } from './helpers';
 
 /** A flat Arabic invoice printed by Chrome: no fields at all (tests/fixtures/forms). */
 const fixture = (name: string): string =>
@@ -18,7 +18,8 @@ async function save(page: Page): Promise<{ path: string; bytes: Buffer }> {
     page.waitForEvent('download'),
     page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
   ]);
-  const path = `test-results/saved-${download.suggestedFilename()}`;
+  // A folder of the test's own: three specs saved under one name, and side by side one read another's file (2026-12-31).
+  const path = test.info().outputPath(download.suggestedFilename());
   await download.saveAs(path);
   return { path, bytes: readFileSync(path) };
 }
@@ -26,16 +27,14 @@ async function save(page: Page): Promise<{ path: string; bytes: Buffer }> {
 /** Types into one of EmbedPDF's form inputs and commits it, as a person tabs on. */
 async function fill(page: Page, name: string, value: string): Promise<void> {
   const input = page.locator(`embedpdf-container input[name="${name}"]`);
-  await input.click();
-  await input.fill(value);
+  await typeAnswer(input, value);
   await input.press('Tab');
 }
 
 /** Types into one of EmbedPDF's multi-line form inputs and commits it. */
 async function fillArea(page: Page, name: string, value: string): Promise<void> {
   const area = page.locator(`embedpdf-container textarea[name="${name}"]`);
-  await area.click();
-  await area.fill(value);
+  await typeAnswer(area, value);
   await area.press('Tab');
 }
 
@@ -224,8 +223,9 @@ test.describe('a form that fills itself in with its own scripts', () => {
       .toEqual({ rate_1: '4', label_1: 'جيد جداً', score_1: '2.40', rate_2: '5', label_2: 'ممتاز', score_2: '2.00', total: '4.40', percent: '88%' });
     // A rating changed: everything that follows it changes too.
     await form.locator('select[name="rate_1"]').selectOption('2');
-    await expect.poll(async () => (await filled(page)).total).toBe('3.20');
-    expect(await filled(page)).toMatchObject({ label_1: 'مقبول', score_1: '1.20', percent: '64%' });
+    // Waited for together: the fields are written one after another, and a look at once after the
+    // total found the old percent on GitHub's machine.
+    await expect.poll(() => filled(page)).toMatchObject({ label_1: 'مقبول', score_1: '1.20', total: '3.20', percent: '64%' });
     await fillArea(page, 'notes', 'أداء ممتاز خلال عام 2026 مع فريق ZOOD');
 
     // Saved: the calculated Arabic is drawn in an embedded face, joined.

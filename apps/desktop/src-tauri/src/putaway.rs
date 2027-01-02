@@ -568,7 +568,7 @@ pub fn putaway_set<R: Runtime>(app: AppHandle<R>, settings: Settings) -> Result<
     };
     let dir = data.ok_or_else(|| "E_IO: no data folder".to_string())?;
     let text = serde_json::to_string_pretty(&next).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(SETTINGS_FILE), text).map_err(|e| format!("E_IO: {e}"))?;
+    crate::save::keep(&dir.join(SETTINGS_FILE), text.as_bytes())?;
     if let Ok(mut kept) = SETTINGS.lock() {
         *kept = Some(next.clone());
     }

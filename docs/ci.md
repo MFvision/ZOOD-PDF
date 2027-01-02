@@ -39,7 +39,7 @@ Branches the workflows write, and nobody else should: `ci-logs`, `hostinger`, `l
 
 ## `ci.yml`: the checks
 
-Four jobs. On GitHub they run on pull requests, on `app` after each merge, and by hand.
+Five jobs. On GitHub they run on pull requests, on `app` after each merge, and by hand.
 
 ### `rust`: the core, natively and for wasm32
 
@@ -50,6 +50,12 @@ Ubuntu, the fixed Rust version ("Rust version", below) with the `wasm32-unknown-
 3. `cargo test`
 4. `cargo check --target wasm32-unknown-unknown -p warraq-core`: the "one core, two builds" gate. A
    feature that compiles only natively fails here (`docs/architecture.md`, Principles).
+
+### `rust-pdfium`: the same engine tests, PDFium painting
+
+The Mac app paints its pages with PDFium (its library is in the bundle); Windows, the browser and the iPhone
+draw with our own reader. The engine's tests run once more that way, with the Linux library of one fixed
+version of `pypdfium2`.
 
 ### `web`: WASM core, interface, web host, extension
 
@@ -62,14 +68,16 @@ root `package.json`), Rust and `wasm-pack`.
 4. `pnpm -r --filter './packages/**' build`: typechecks the shared interface (`tsc --noEmit`), which
    neither vitest nor eslint does
 5. `pnpm --filter @warraq/web build` and `pnpm --filter @warraq/extension build`
-6. `pnpm --filter @warraq/web e2e`: Playwright in the Google Chrome the runner already has (no
+6. In a job of its own, `clicks`, on four machines with a quarter of the specs each (one had grown to two
+   hours): `playwright test --shard=n/4`, in the Google Chrome the runner already has (no
    browser download), against `vite preview` on `127.0.0.1:4391`. The specs in `apps/web/e2e` click
    through the interface as a person does, and `extension.spec.ts` loads the built extension into
    Chrome through DevTools (`Extensions.loadUnpacked`)
 7. `pnpm --filter @warraq/extension check`: `scripts/check-manifest.mjs` on the built manifest, then
    `scripts/pack-chrome.mjs`
 8. Artifacts: `warraq-extension` (`apps/extension/dist/warraq-extension.zip`) and `warraq-web`
-   (`apps/web/dist`)
+   (`apps/web/dist`). When the click-through fails, `warraq-e2e-failures-1` to `-4` hold each failed test's
+   `error-context.md` (the page as it stood): read it before running the test again
 
 ### `corpus`: the Arabic test files
 
@@ -108,6 +116,11 @@ building.
 5. Artifact `warraq-desktop-<os>`: the `.dmg` on macOS and the NSIS `-setup.exe` on Windows. No
    `.msi` is made: `tauri.windows.conf.json` sets the Windows bundle to NSIS only, and the `msi` path
    in the upload step matches nothing
+6. **The open check**, which is not allowed to fail (`scripts/ci/open-check.ps1` with the installer
+   installed, `open-check.sh` with the built app): PDFs opened the way a person opens them, closed,
+   running, three at once, in the background and with an Arabic name, then open, change, save and
+   open again. It comes after the upload, so a red check still leaves its installer; its log and
+   screenshots are the artifact `open-check-<os>` (`docs/testing/regressions.md`, entries 2 and 3)
 
 ## Rust version
 
@@ -128,6 +141,9 @@ Full detail, the keys and the signing are in [updates.md](updates.md).
 
 ### 1. `desktop-release.yml`: build
 
+Its first job, `base`, runs `scripts/ci/release-base.sh`: a commit that lacks app or engine work
+already merged into `app` is not built (merge `app` into the branch and push again).
+
 The version comes from the Run workflow form, or from the name of the tag `desktop-v<version>` or
 the branch `release/desktop-v<version>`. It must look like `0.2.0`, and the
 `TAURI_SIGNING_PRIVATE_KEY` secret must be set, or the run stops at once.
@@ -140,6 +156,9 @@ the branch `release/desktop-v<version>`. It must look like `0.2.0`, and the
   the updater key.
 - **Checks**: the Windows and Mac signatures when signing ran, the notarization, and a launch check
   on both systems: the built app is started and must still be running after 45 seconds.
+  Then the open check on both (`scripts/ci/open-check.ps1` with the installer installed,
+  `open-check.sh` with the built app): PDFs opened from outside, and a save. A failure stops the
+  release; the log and screenshots are the artifact `open-check-<platform>`.
 - **Publishes** a pre-release `desktop-v<version>`, titled "ZOOD PDF `<version>` (testing)", with
   `ZOOD-PDF-Setup-<version>.exe`, `ZOOD-PDF-<version>-mac.dmg`, `ZOOD-PDF-<version>-mac.app.tar.gz`,
   the two `.sig` files and `latest.json`. When the `STORE_PUBLISHER` variable is set it adds
@@ -175,7 +194,13 @@ measuring of the app's weight and the screenshot check.
 4. After the installer is out, so a failing test never withholds it: `cargo test --release` on
    `warraq-text`, `warraq-pdf` and `warraq-core`, then the desktop host's library tests.
 5. The phone remote's tests, with Chrome at phone size (allowed to fail).
-6. Always: writes `status.txt` (the outcome of the job and of each check, the commit, the release
+6. **The open check** (`scripts/ci/open-check.ps1`), which is not allowed to fail: it installs the
+   installer silently, reads what it registered for `.pdf`, and opens PDFs through the shell with
+   the app closed, running, in the tray and started with `--background`; three at once; an Arabic
+   name; a long path; then the app's own open, change, save and open again
+   (`WARRAQ_SELFCHECK=open-save`). It reads the app's debug log (`WARRAQ_DEBUG_LOG`). Its log and
+   screenshots go to `ci-logs` under `open-check/` (`docs/testing/regressions.md`, entry 2).
+7. Always: writes `status.txt` (the outcome of the job and of each check, the commit, the release
    tag), the last 250 lines of each log and the checks' folders to the `ci-logs` branch.
 
 Read the outcome with `git fetch origin ci-logs && git show FETCH_HEAD:status.txt`.
@@ -270,6 +295,27 @@ it, and a desktop release has `.sig` files only when the updater key was there).
 - `actions/cache` for the ONNX Runtime files `ort` downloads, in the three desktop workflows that
   build the app with it (`ci.yml`, `desktop-release.yml`, `desktop-windows.yml`).
 
+### `open-checks`: the open-a-file checks, tried without the app
+
+Ubuntu, nothing to install (PowerShell 7 is on GitHub's Ubuntu machines). One step,
+`scripts/ci/dry-run/open-checks.sh`, about two minutes.
+
+The two scripts that prove a PDF opened from outside ends up in front (`scripts/ci/open-check.ps1`
+on Windows, `open-check.sh` on the Mac) run at the end of the longest jobs, on a Windows machine and
+a Mac, so a mistake in one of them would show an hour later, as a red build of a correct app. This
+job runs each script whole and unchanged on Linux. Only what the script asks of the system is stood in for (the
+installer, the registry, the shell, `open`, `plutil`, Launch Services, the lists of windows and of
+running programs), and the app is `scripts/ci/dry-run/stand-in-app.sh`, which opens nothing and
+writes the lines the real app writes to its debug log. Each script runs three times: with a correct
+app it must pass; with an app that does not bring the second file to the front, and with one whose
+save fails, it must fail at that step and no other.
+
+It proves the scripts' own logic and that they wait for the words the app says
+(`tests/desktop_contract.rs` pins the same words on the Windows and Mac jobs). It cannot prove the
+installer, the registry, the shell, Launch Services or the app: only the real run does. Written on
+2026-12-26, when a first run of this kind found five mistakes in the two scripts before either had
+run on a real machine (`docs/testing/regressions.md`, entries 2 and 3).
+
 ## Making the checks block merges
 
 CI only reports; a branch protection rule is what blocks. Whether one is set on `app` cannot be read
@@ -278,7 +324,7 @@ from the repository's files: look in _Settings → Branches_ on GitHub. To set o
 1. Add a rule for `app`.
 2. Tick **Require a pull request before merging**.
 3. Tick **Require status checks to pass before merging**, then add the job names above: `rust`,
-   `web`, `corpus`, `desktop (macos-latest)`, `desktop (windows-latest)`. They appear in the picker
+   `web`, `corpus`, `desktop (macos-latest)`, `desktop (windows-latest)`, `open-checks`. They appear in the picker
    after the first CI run on a pull request.
 4. Tick **Do not allow bypassing the above settings**, so that nobody can merge over a red corpus.
 
@@ -298,6 +344,7 @@ pnpm --filter @warraq/web build && pnpm --filter @warraq/extension build && pnpm
 python3 -m pip install -r .github/scripts/corpus-requirements.txt
 python3 tests/acid/run_python.py . pdfium && python3 tests/acid/merge.py . && python3 .github/scripts/check_corpus.py .
 pnpm --filter @warraq/desktop build
+scripts/ci/dry-run/open-checks.sh   # Linux only; the Windows half needs PowerShell 7 (pwsh, or its path in PWSH)
 ```
 
 ## The Arabic extraction ratchet

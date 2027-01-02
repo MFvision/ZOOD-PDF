@@ -33,11 +33,15 @@ function keychainStore(): ProfileStore {
   return {
     where: () => 'keychain',
     load: async () => {
+      // Rejects when the credential store refuses or the Wallet is damaged
+      // (`profile.rs`): the caller must not take that for "nothing saved".
       const json = await invokeHost('profile_get');
       if (typeof json !== 'string' || json.length === 0) return null;
-      // Damaged details are a failure to read, not "nothing saved": read as
-      // nothing, the next thing typed was saved over them (walletState.ts).
-      return JSON.parse(json) as unknown;
+      try {
+        return JSON.parse(json) as unknown;
+      } catch {
+        throw new Error('E_PROFILE_DAMAGED: what is kept is not a Wallet');
+      }
     },
     save: async (wallet) => {
       await invokeHost('profile_set', { json: JSON.stringify(wallet) });
@@ -73,7 +77,11 @@ function row<T>(db: IDBDatabase, mode: IDBTransactionMode, run: (store: IDBObjec
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE, mode);
     const request = run(transaction.objectStore(STORE));
-    request.onsuccess = () => resolve(request.result);
+    // A write is kept once its transaction has ended, not when the request answers:
+    // a page loaded again between the two takes it back.
+    if (mode === 'readwrite') transaction.oncomplete = () => resolve(request.result);
+    else request.onsuccess = () => resolve(request.result);
+    transaction.onabort = () => reject(transaction.error ?? new Error('E_STORAGE: IndexedDB'));
     request.onerror = () => reject(request.error ?? new Error('E_STORAGE: IndexedDB'));
   });
 }
@@ -94,10 +102,15 @@ function browserStore(): ProfileStore {
       const db = await openDb();
       try {
         const sealed = await row<Sealed | undefined>(db, 'readonly', (store) => store.get(PROFILE_ROW));
+        // Nothing saved: the only case that is "empty".
         if (!sealed) return null;
         const key = await originKey(db);
         const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.iv }, key, sealed.data);
         return JSON.parse(new TextDecoder().decode(plain)) as unknown;
+      } catch (error) {
+        // Saved, and it cannot be read or opened: said, never shown as empty
+        // details that the next save would replace (D2).
+        throw new Error(`E_PROFILE_DAMAGED: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       } finally {
         db.close();
       }

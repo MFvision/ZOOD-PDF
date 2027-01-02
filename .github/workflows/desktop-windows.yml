@@ -140,6 +140,16 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/quick-check.ps1 -App apps/desktop/src-tauri/target/release/warraq-desktop.exe -Sample tests/fixtures/layers/layers.pdf -Out quick-check
 
+      # Quick View: Space on a file in File Explorer and on the desktop shows
+      # it, the arrow keys go to the next, and Space while naming a file or
+      # searching is left alone. Its log and screenshots go to ci-logs.
+      - name: try Quick View
+        id: peek
+        if: ${{ !inputs.weight_only }}
+        continue-on-error: true
+        shell: pwsh
+        run: ./scripts/ci/peek-check.ps1 -App apps/desktop/src-tauri/target/release/warraq-desktop.exe -Fixtures tests/fixtures -Out peek-check
+
       # Ask ZOOD's island: one tap of right Ctrl shows it, drawn, the first
       # time and again after it closes. Its log and screenshots go to ci-logs.
       - name: try Ask ZOOD
@@ -199,6 +209,32 @@ jobs:
           set -o pipefail
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib remote -- --include-ignored --nocapture --test-threads=1 2>&1 | tee test-remote.log
 
+      # The installer, installed, and PDFs opened the way a person opens
+      # them: closed, running, three at once, in the background, an Arabic
+      # name and a long path, then open > change > save > open again
+      # (docs/testing/regressions.md, entry 2). Last, so the installer and
+      # the other checks are out whatever it finds, and with no
+      # continue-on-error: a PDF that does not open fails the run. Its log
+      # and screenshots go to ci-logs.
+      - name: open PDFs from outside (the installed app)
+        id: open
+        if: ${{ !cancelled() && !inputs.weight_only }}
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
+
+      # Every build machine has Microsoft's C++ runtime, a person's PC may not:
+      # the installed app is started with it taken away, and with files of its
+      # libraries' names beside the PDF (row L172). It puts everything back.
+      - name: start without the C++ runtime (the installed app)
+        id: alone
+        if: ${{ !cancelled() && !inputs.weight_only }}
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          ./scripts/ci/alone-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check/alone
+
       - name: record the outcome
         if: always()
         shell: bash
@@ -213,16 +249,21 @@ jobs:
             echo "ring check: ${{ steps.ring.outcome }}"
             echo "remote check: ${{ steps.remote.outcome }}"
             echo "quick check: ${{ steps.quick.outcome }}"
+            echo "quick view check: ${{ steps.peek.outcome }}"
             echo "ask check: ${{ steps.ask.outcome }}"
             echo "perf check: ${{ steps.perf.outcome }}"
             echo "screenshot check: ${{ steps.shots.outcome }}"
+            echo "open check: ${{ steps.open.outcome }}"
+            echo "start without the C++ runtime: ${{ steps.alone.outcome }}"
             echo "finished: $(date -u +%Y-%m-%dT%H:%MZ)"
           } > status.txt
           [ -d ../ring-check ] && cp -r ../ring-check ring-check
           [ -d ../ask-check ] && cp -r ../ask-check ask-check
           [ -d ../quick-check ] && cp -r ../quick-check quick-check
+          [ -d ../peek-check ] && cp -r ../peek-check peek-check
           [ -d ../perf-check ] && cp -r ../perf-check perf-check
           [ -d ../shot-check ] && cp -r ../shot-check shot-check
+          [ -d ../open-check ] && cp -r ../open-check open-check
           for f in build test-core test-desktop test-remote; do
             [ -f "../$f.log" ] && tail -n 250 "../$f.log" > "$f.log"
           done

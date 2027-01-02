@@ -7,18 +7,18 @@ use crate::font::{Font, FontData, FontQuery, StandardFont};
 use crate::interpret::path::{
     close_path, fill_path, fill_path_impl, fill_stroke_path, stroke_path,
 };
-use crate::interpret::state::{TextStateFont, handle_gs};
+use crate::interpret::state::{TextStateFont, handle_gs, named_font};
 use crate::interpret::text::TextRenderingMode;
 use crate::pattern::{Pattern, ShadingPattern};
 use crate::shading::Shading;
-use crate::util::{OptionLog, RectExt};
+use crate::util::RectExt;
 use crate::x_object::{
     FormXObject, ImageXObject, XObject, draw_form_xobject, draw_image_xobject, draw_xobject,
 };
 use hayro_syntax::content::TypedIter;
 use hayro_syntax::content::ops::TypedInstruction;
-use hayro_syntax::object::dict::keys::{ANNOTS, AP, F, MCID, N, OC, RECT};
-use hayro_syntax::object::{Array, Dict, Object, Rect, Stream, dict_or_stream};
+use hayro_syntax::object::dict::keys::{ANNOTS, AP, AS, F, MCID, N, OC, PARENT, RECT, V};
+use hayro_syntax::object::{Array, Dict, Name, Number, Object, Rect, Stream, dict_or_stream};
 use hayro_syntax::page::{Page, Resources};
 use kurbo::{Affine, Point, Shape};
 use smallvec::smallvec;
@@ -140,6 +140,7 @@ pub fn interpret_page<'a>(
     context: &mut Context<'a>,
     device: &mut impl Device<'a>,
 ) {
+    begin_page();
     let resources = page.resources();
     interpret(page.typed_operations(), resources, context, device);
 
@@ -156,19 +157,23 @@ pub fn interpret_annotations<'a>(
     context: &mut Context<'a>,
     device: &mut impl Device<'a>,
 ) {
+    begin_page();
     let resources = page.resources();
     if let Some(annot_arr) = page.raw().get::<Array<'_>>(ANNOTS) {
         for annot in annot_arr.iter::<Dict<'_>>() {
-            let flags = annot.get::<u32>(F).unwrap_or(0);
+            let flags = annotation_flags(&annot);
 
-            // Annotation should be hidden.
-            if flags & 2 != 0 {
+            // Annotation should be hidden: 2, or 32, which keeps it off the
+            // screen. ZOOD PDF: 32 was not looked at (2026-12-31).
+            if flags & (2 | 32) != 0 {
                 continue;
             }
 
+            // ZOOD PDF: the pictures may stand behind two references, as PDFium
+            // has it (`marked.rs` in warraq-pdf reads them the same way).
             if let Some(apx) = annot
-                .get::<Dict<'_>>(AP)
-                .and_then(|ap| ap.get::<Stream<'_>>(N))
+                .get_through_two::<Dict<'_>>(AP)
+                .and_then(|ap| shown_appearance(&annot, &ap))
                 .and_then(|o| FormXObject::new(&o))
             {
                 let Some(rect) = annot.get::<Rect>(RECT) else {
@@ -227,6 +232,50 @@ pub fn interpret_annotations<'a>(
     }
 }
 
+/// ZOOD PDF: an annotation's flags as PDFium reads them: a negative number as
+/// the bits it stands for, a whole one that does not fit 32 bits as no flags,
+/// and a real cut to its whole part, or to the most 31 bits hold.
+/// Upstream drew a box whose flags are negative.
+/// `annotation_flags` in warraq-pdf's `marked.rs` reads them the same way, or
+/// the marks in a box are met by one and not the other.
+pub fn annotation_flags(annot: &Dict<'_>) -> u32 {
+    let Some(number) = annot.get::<Number>(F) else {
+        return 0;
+    };
+    if !number.is_integer() {
+        return number.as_f32() as i32 as u32;
+    }
+    let number = number.as_i64();
+    u32::try_from(number)
+        .or_else(|_| i32::try_from(number).map(|number| number as u32))
+        .unwrap_or(0)
+}
+
+/// ZOOD PDF: the picture an annotation shows now.
+///
+/// `/AP /N` is one picture, or one for each state (12.5.5): a check box has
+/// one ticked and one not, and `/AS` names the one it is in. Upstream reads
+/// the first kind only, so ticks and chosen radio buttons were missing from
+/// every page this engine draws. With no `/AS`, the field's value is the
+/// state, as PDFium has it, and "Off" when there is no picture for that.
+pub fn shown_appearance<'a>(annot: &Dict<'a>, ap: &Dict<'a>) -> Option<Stream<'a>> {
+    if let Some(only) = ap.get::<Stream<'_>>(N) {
+        return Some(only);
+    }
+    let states = ap.get::<Dict<'_>>(N)?;
+    if let Some(state) = annot.get::<Name<'_>>(AS) {
+        return states.get::<Stream<'_>>(state);
+    }
+    let value = annot.get::<Name<'_>>(V).or_else(|| {
+        annot
+            .get::<Dict<'_>>(PARENT)
+            .and_then(|field| field.get::<Name<'_>>(V))
+    });
+    value
+        .and_then(|value| states.get::<Stream<'_>>(value))
+        .or_else(|| states.get::<Stream<'_>>(b"Off"))
+}
+
 /// ZOOD PDF: how many content streams one top-level interpretation may run in
 /// all, nested ones included. The nesting depth alone does not bound the work:
 /// a form that draws itself twice runs 2^50 times before the depth limit
@@ -242,6 +291,17 @@ std::thread_local! {
     /// (active `interpret` calls on this thread, content streams run since
     /// the outermost one began)
     static WORK: core::cell::Cell<(u32, u32)> = const { core::cell::Cell::new((0, 0)) };
+}
+
+/// ZOOD PDF: a page is drawn from its own beginning, whatever was under way.
+/// In WebAssembly a crash unwinds nothing: the page it stopped stayed "being
+/// drawn" for good, its content counted on against the limit above, and after
+/// one crash the pages of every other file came out blank, or without the
+/// forms the crashed page was in, until the app was started again (bug L99,
+/// 2027-01-01).
+fn begin_page() {
+    WORK.with(|w| w.set((0, 0)));
+    crate::x_object::forget_forms();
 }
 
 /// Interpret the instructions from `ops` and render them into the device.
@@ -432,12 +492,7 @@ fn interpret_inner<'a>(
                 close_path(context);
             }
             TypedInstruction::SetGraphicsState(gs) => {
-                if let Some(gs) = resources
-                    .get_ext_g_state(gs.0)
-                    .warn_none(&format!("failed to get extgstate {}", gs.0.as_str()))
-                {
-                    handle_gs(&gs, context, resources);
-                }
+                handle_gs(&gs.0, context, resources);
             }
             TypedInstruction::StrokePath(_) => {
                 stroke_path(context, device);
@@ -470,7 +525,14 @@ fn interpret_inner<'a>(
             TypedInstruction::ClipEvenOdd(_) => {
                 *(context.clip_mut()) = Some(FillRule::EvenOdd);
             }
-            TypedInstruction::RestoreState(_) => context.restore_state(device),
+            // ZOOD PDF: one with nothing of this content's to restore does
+            // nothing, as on the screen. It took back the state the content
+            // began with, and what followed was drawn elsewhere.
+            TypedInstruction::RestoreState(_) => {
+                if context.num_states() > num_states + 1 {
+                    context.restore_state(device);
+                }
+            }
             TypedInstruction::FlatnessTolerance(_) => {
                 // Ignore for now.
             }
@@ -578,6 +640,7 @@ fn interpret_inner<'a>(
                 device.begin_marked_content(bmc.0, None);
             }
             TypedInstruction::BeginText(_) => {
+                device.begin_text_object();
                 context.get_mut().text_state.text_matrix = Affine::IDENTITY;
                 context.get_mut().text_state.text_line_matrix = Affine::IDENTITY;
             }
@@ -619,12 +682,7 @@ fn interpret_inner<'a>(
                 // 2) In case it's `None` because we were unable to resolve the font
                 // (for whatever reason), leave it as `None`. Better showing no
                 // text at all than garbage text.
-                let font = if let Some(font_dict) = resources.get_font(name) {
-                    context.resolve_font(&font_dict)
-                } else {
-                    Font::new_standard(StandardFont::Helvetica, &context.settings.font_resolver)
-                        .map(TextStateFont::Fallback)
-                };
+                let font = named_font(name, context, resources);
 
                 context.get_mut().text_state.font_size = t.1.as_f32();
                 context.get_mut().text_state.font = font;
@@ -640,6 +698,7 @@ fn interpret_inner<'a>(
                     .map(TextStateFont::Fallback);
                 }
 
+                text::begin_show(context, device);
                 text::show_text_string(context, device, resources, s.0);
             }
             TypedInstruction::ShowTexts(s) => {
@@ -653,6 +712,7 @@ fn interpret_inner<'a>(
                     .map(TextStateFont::Fallback);
                 }
 
+                text::begin_show(context, device);
                 for obj in s.0.iter::<Object<'_>>() {
                     match obj {
                         Object::Number(num) => {
@@ -686,6 +746,7 @@ fn interpret_inner<'a>(
             }
             TypedInstruction::NextLineAndShowText(n) => {
                 text::next_line(context, 0.0, -context.get().text_state.leading as f64);
+                text::begin_show(context, device);
                 text::show_text_string(context, device, resources, n.0);
             }
             TypedInstruction::TextRenderingMode(r) => {
@@ -793,6 +854,7 @@ fn interpret_inner<'a>(
                 context.get_mut().text_state.word_space = t.0.as_f32();
                 context.get_mut().text_state.char_space = t.1.as_f32();
                 text::next_line(context, 0.0, -context.get().text_state.leading as f64);
+                text::begin_show(context, device);
                 text::show_text_string(context, device, resources, t.2);
             }
             _ => {

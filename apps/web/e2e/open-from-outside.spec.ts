@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { INVOICE, corpus, test } from './helpers';
+import { INVOICE, corpus, documentStatus, engineAnswersLate, test } from './helpers';
 
 /**
  * A PDF opened from outside the window on the desktop: double-clicked in
@@ -41,6 +41,12 @@ interface Given {
   files: Record<string, string>;
   /** Files named on the command line of this launch. */
   waiting?: Waiting[];
+  /** The window this page is: `main` (the default) or a document window's (`doc-1`). */
+  label?: string;
+  /** Settings > Viewing > Open documents in, as the person left it. */
+  openIn?: 'tabs' | 'windows';
+  /** The welcome tour is over: its window lies over the tabs a test clicks. */
+  toured?: boolean;
   /** The tabs of the last run (`session.rs`). */
   session?: { tabs: { path: string; page: number; group: null }[]; groups: []; active: number | null } | null;
 }
@@ -48,26 +54,44 @@ interface Given {
 async function desktopApp(page: Page, given: Given) {
   await page.addInitScript((start) => {
     const w = window as unknown as Record<string, unknown>;
+    if (start.openIn) localStorage.setItem('zood.settings', JSON.stringify({ openIn: start.openIn }));
+    if (start.toured) {
+      localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 100000 }));
+      localStorage.setItem('warraq.fontLibrary', JSON.stringify({ allowed: false }));
+    }
+    /** The document windows the page asked the host for. */
+    const windows: { path?: string; tool?: string | null }[] = [];
+    w.__windows = windows;
     const callbacks = new Map<number, (payload: unknown) => void>();
     const listening = new Map<string, number>();
     let next = 1;
     const waiting = [...(start.waiting ?? [])];
     const files = start.files;
+    /** The disk, for a file another program saves again. */
+    w.__files = files;
     const stub = {
-      metadata: { currentWindow: { label: 'main' } },
+      metadata: { currentWindow: { label: start.label ?? 'main' } },
       transformCallback: (callback: (payload: unknown) => void) => {
         const id = next++;
         callbacks.set(id, callback);
         return id;
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
-      invoke: (cmd: string, args: { path?: string; event?: string; handler?: number }) => {
+      invoke: (cmd: string, args: { path?: string; tool?: string | null; event?: string; handler?: number }) => {
         switch (cmd) {
+          case 'open_document_window':
+            windows.push({ path: args.path, tool: args.tool ?? null });
+            return Promise.resolve(`doc-${windows.length}`);
           case 'open_requests':
             return Promise.resolve(waiting.splice(0));
           case 'session_load':
             return Promise.resolve(start.session ?? null);
+          // Nothing kept yet. Not answered, each is told as a failure over the pages the
+          // tests look at, when the desktop is seen before they are read.
           case 'session_save':
+          case 'profile_get':
+          case 'saved_signatures_get':
+          case 'recent_remember':
             return Promise.resolve(null);
           case 'read_file_bytes': {
             const held = files[args.path ?? ''];
@@ -102,9 +126,9 @@ async function desktopApp(page: Page, given: Given) {
     Object.defineProperty(window, '__TAURI_INTERNALS__', { get: () => (shown ? stub : undefined), configurable: true });
     const announce = () => callbacks.get(listening.get('warraq://open-file') ?? 0)?.({ event: 'warraq://open-file', payload: null });
     /** A second launch handing files over: each waits, then the window is told. */
-    w.__arrive = (paths: string[]) => {
+    w.__arrive = (paths: string[], tool: string | null = null) => {
       for (const path of paths) {
-        waiting.push({ path, tool: null });
+        waiting.push({ path, tool });
         announce();
       }
     };
@@ -115,7 +139,8 @@ async function desktopApp(page: Page, given: Given) {
   await expect(page.locator('.shell')).toBeVisible();
 }
 
-const arrive = (page: Page, paths: string[]) => page.evaluate((list) => (window as unknown as { __arrive: (paths: string[]) => void }).__arrive(list), paths);
+const arrive = (page: Page, paths: string[], tool: string | null = null) =>
+  page.evaluate(([list, at]) => (window as unknown as { __arrive: (paths: string[], tool: string | null) => void }).__arrive(list, at), [paths, tool] as const);
 
 const tabsOf = (page: Page) => page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab');
 const inFront = (page: Page) => page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab', { selected: true });
@@ -157,6 +182,57 @@ test('PDFs that arrive together all open', async ({ page, stayLocal: _ }) => {
   await expect(inFront(page)).toContainText('invoice');
   const names = await page.locator('.tab:not(.tab-home) .tab-title').allTextContents();
   expect(names.map((name) => name.trim())).toEqual(['عقد الإيجار', 'report two', 'invoice']);
+});
+
+/**
+ * Another tab clicked before the double-clicked file was ready: on a slow or
+ * busy computer the file was dropped without a word (bug L77, 2027-01-01).
+ */
+test('a PDF double-clicked has its tab, and is not called a failure, when another tab is clicked before it is ready', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [A]: base64(THREE_PAGES), [B]: base64(MIXED), [C]: base64(INVOICE) }, toured: true });
+  await arrive(page, [A, B]);
+  await expect(inFront(page)).toContainText('report two');
+  await page.waitForTimeout(1000);
+  await engineAnswersLate(page);
+  await arrive(page, [C]);
+  await page.waitForTimeout(200);
+  await tabsOf(page).filter({ hasText: 'عقد الإيجار' }).click();
+  await expect(tabsOf(page)).toHaveCount(3, { timeout: 20_000 });
+  await expect(inFront(page)).toContainText('عقد الإيجار');
+  await expect(page.locator('.banner-error')).toHaveCount(0);
+  await tabsOf(page).filter({ hasText: 'invoice' }).click();
+  await expect(inFront(page)).toContainText('invoice', { timeout: 20_000 });
+});
+
+test('a PDF sent here to be signed opens at Fill & sign, also when a tab is clicked before it is ready', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [A]: base64(THREE_PAGES), [B]: base64(MIXED), [C]: base64(INVOICE) }, toured: true });
+  await arrive(page, [A, B]);
+  await expect(inFront(page)).toContainText('report two');
+  await page.waitForTimeout(1000);
+  await engineAnswersLate(page);
+  await arrive(page, [C], 'fillSign');
+  await page.waitForTimeout(200);
+  await tabsOf(page).filter({ hasText: 'عقد الإيجار' }).click();
+  await expect(inFront(page)).toContainText('invoice', { timeout: 20_000 });
+  await expect(toolOpen(page)).toBeVisible();
+  await expect(tabsOf(page)).toHaveCount(3);
+});
+
+test('a file saved again by another program is shown as it is now, also when a tab is clicked before it is ready', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [A]: base64(MIXED), [B]: base64(MIXED), [C]: base64(INVOICE) }, toured: true });
+  await arrive(page, [A, B, C]);
+  await expect(inFront(page)).toContainText('invoice');
+  await page.waitForTimeout(1000);
+  await page.evaluate(([path, now]) => ((window as unknown as { __files: Record<string, string> }).__files[path] = now), [A, base64(THREE_PAGES)] as const);
+  await engineAnswersLate(page);
+  await arrive(page, [A]);
+  await page.waitForTimeout(200);
+  await tabsOf(page).filter({ hasText: 'report two' }).click();
+  await expect(inFront(page)).toContainText('report two', { timeout: 20_000 });
+  await page.waitForTimeout(3000);
+  await tabsOf(page).filter({ hasText: 'عقد الإيجار' }).click();
+  await expect(documentStatus(page)).toContainText('of 3', { timeout: 20_000 });
+  await expect(tabsOf(page)).toHaveCount(3);
 });
 
 test('several files named by one launch all open', async ({ page, stayLocal: _ }) => {
@@ -218,4 +294,42 @@ test('a file announced before the window listened is opened when the window come
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(tabsOf(page)).toHaveCount(2);
   await expect(inFront(page)).toContainText('report two');
+});
+
+/**
+ * Settings > Viewing > "Open documents in: New windows" (`doc_window.rs`).
+ * A file from outside reaches the main window first; with a document open
+ * there it goes to a window of its own, and so does the tool it was to open
+ * at. That tool was applied to the main window's document instead: a quick
+ * "Sign" opened Fill & sign on the wrong file, a quick "Print" printed it.
+ */
+const windowsAsked = (page: Page) => page.evaluate(() => (window as unknown as { __windows: { path?: string; tool?: string | null }[] }).__windows);
+const toolOpen = (page: Page) => page.getByRole('button', { name: 'Back to all tools' });
+
+test('with "New windows" on, a PDF from outside gets a window of its own, and its tool goes with it', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [A]: base64(THREE_PAGES), [B]: base64(MIXED), [C]: base64(INVOICE) }, waiting: [{ path: A, tool: null }], openIn: 'windows' });
+  // The first document opens here: there is nothing to keep apart yet.
+  await expect(tabsOf(page)).toHaveCount(1);
+  expect(await windowsAsked(page)).toEqual([]);
+  await page.evaluate((path) => (window as unknown as { __arrive: (paths: string[], tool: string) => void }).__arrive([path], 'fillSign'), B);
+  await expect.poll(() => windowsAsked(page)).toEqual([{ path: B, tool: 'fillSign' }]);
+  await arrive(page, [C]);
+  await expect.poll(() => windowsAsked(page)).toEqual([
+    { path: B, tool: 'fillSign' },
+    { path: C, tool: null },
+  ]);
+  // This window keeps its own document, and no tool opened on it.
+  await expect(tabsOf(page)).toHaveCount(1);
+  await expect(inFront(page)).toContainText('عقد الإيجار');
+  await expect(toolOpen(page)).toHaveCount(0);
+  await expect(page.locator('.banner-error')).toHaveCount(0);
+});
+
+test('a document window opens its own file at the tool that came with it', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [B]: base64(MIXED) }, waiting: [{ path: B, tool: 'fillSign' }], label: 'doc-1', openIn: 'windows' });
+  await expect(tabsOf(page)).toHaveCount(1);
+  await expect(inFront(page)).toContainText('report two');
+  await expect(toolOpen(page)).toBeVisible();
+  // Its own file opens here, not in yet another window.
+  expect(await windowsAsked(page)).toEqual([]);
 });

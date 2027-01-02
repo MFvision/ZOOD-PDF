@@ -533,6 +533,93 @@ fn ocr_text_layer_is_read_back_by_warraq_s_own_reader() {
     }
 }
 
+/// The line finder's boxes are taller than the print and grown at the edges,
+/// so the gaps between words are small beside them: read back by the gaps
+/// alone, "were received" came out as "werereceived".
+#[test]
+fn ocr_words_close_together_in_tall_boxes_are_read_back_apart() {
+    let scan = corpus("generated/scan-arial-200dpi-bilevel.pdf");
+    let font = std::fs::read(format!(
+        "{}/../../../tests/fonts/Amiri-Regular.ttf",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let read_back = |words: serde_json::Value| {
+        let args = serde_json::json!({ "pages": [{ "index": 0, "words": words }] });
+        let reply = call_static(
+            "ocr.add_text_layer",
+            &args.to_string(),
+            vec![scan.clone(), font.clone()],
+        )
+        .unwrap();
+        reply.blobs[0].clone()
+    };
+    let text = |pdf: Vec<u8>| Document::open(pdf, None).unwrap().extract_text(0).unwrap();
+    // Boxes 20 points tall around 12-point print, 3 points between the words.
+    let english = read_back(serde_json::json!([
+        { "text": "Goods ", "bbox": [72.0, 100.0, 105.0, 120.0] },
+        { "text": "were ", "bbox": [108.0, 100.0, 132.0, 120.0] },
+        { "text": "received ", "bbox": [135.0, 100.0, 180.0, 120.0] },
+        { "text": "12 ", "bbox": [183.0, 100.0, 195.0, 120.0] },
+        { "text": "May", "bbox": [195.2, 100.0, 218.0, 120.0] },
+        { "text": "Total", "bbox": [72.0, 122.0, 98.0, 142.0] },
+    ]));
+    let english = text(english);
+    assert!(
+        english.contains("Goods were received 12 May"),
+        "{english:?}"
+    );
+    assert!(!english.contains("May Total"), "{english:?}");
+    // From the right in Arabic, its numbers in reading order.
+    let arabic = text(read_back(serde_json::json!([
+        { "text": "المبلغ ", "bbox": [360.0, 100.0, 400.0, 120.0] },
+        { "text": "١٢٬٧٥٠٫٥٠ ", "bbox": [306.0, 100.0, 357.0, 120.0] },
+        { "text": "بتاريخ ", "bbox": [270.0, 100.0, 303.0, 120.0] },
+        { "text": "١٥/٠٣/٢٠٢٦ ", "bbox": [205.0, 100.0, 267.0, 120.0] },
+        { "text": "جوال ", "bbox": [170.0, 100.0, 202.0, 120.0] },
+        { "text": "٠٥٠-١٢٣٤٥٦٧", "bbox": [100.0, 100.0, 167.0, 120.0] },
+    ])));
+    assert!(
+        arabic.contains("المبلغ ١٢٬٧٥٠٫٥٠ بتاريخ ١٥/٠٣/٢٠٢٦ جوال ٠٥٠-١٢٣٤٥٦٧"),
+        "{arabic:?}"
+    );
+    // A sign outside the number keeps its side of it, in a line and alone.
+    let signs = text(read_back(serde_json::json!([
+        { "text": "الهاتف ", "bbox": [360.0, 100.0, 400.0, 120.0] },
+        { "text": "+٩٦٦٥٠١٢٣٤٥٦٧ ", "bbox": [280.0, 100.0, 357.0, 120.0] },
+        { "text": "خصم ", "bbox": [250.0, 100.0, 277.0, 120.0] },
+        { "text": "٢٥٪ ", "bbox": [220.0, 100.0, 247.0, 120.0] },
+        { "text": "بند ", "bbox": [190.0, 100.0, 217.0, 120.0] },
+        { "text": "(٤)", "bbox": [170.0, 100.0, 187.0, 120.0] },
+        { "text": "٧٥٪", "bbox": [220.0, 130.0, 247.0, 150.0] },
+    ])));
+    assert!(
+        signs.contains("الهاتف +٩٦٦٥٠١٢٣٤٥٦٧ خصم ٢٥٪ بند (٤)"),
+        "{signs:?}"
+    );
+    assert!(signs.contains("٧٥٪"), "{signs:?}");
+    // Tesseract puts direction marks around numbers. Amiri draws them with the
+    // space's glyph, and the first of them took its meaning in the whole file.
+    let marked = text(read_back(serde_json::json!([
+        { "text": "\u{200e}12\u{200e} ", "bbox": [428.0, 100.0, 464.0, 120.0] },
+        { "text": "سطر ", "bbox": [407.0, 100.0, 425.0, 120.0] },
+        { "text": "٥١٠", "bbox": [385.0, 100.0, 405.0, 120.0] },
+    ])));
+    assert!(marked.contains("12 سطر ٥١٠"), "{marked:?}");
+    // As measured on a scan: narrow gaps, a word on each side of a number.
+    let close = text(read_back(serde_json::json!([
+        { "text": "ضعه ", "bbox": [519.0, 162.24, 540.0, 181.68] },
+        { "text": "أصغّر ", "bbox": [458.0, 162.24, 481.0, 181.68] },
+        { "text": "٠٥٠٧٦٥١٢١٧ ", "bbox": [407.0, 162.24, 456.0, 181.68] },
+        { "text": "ريال", "bbox": [386.0, 162.24, 404.0, 181.68] },
+        { "text": "المرات ", "bbox": [428.0, 756.24, 464.0, 778.32] },
+        { "text": "٥١٠ ", "bbox": [407.0, 756.24, 423.0, 778.32] },
+        { "text": "يوم", "bbox": [385.0, 756.24, 404.0, 778.32] },
+    ])));
+    assert!(close.contains("ضعه أصغّر ٠٥٠٧٦٥١٢١٧ ريال"), "{close:?}");
+    assert!(close.contains("المرات ٥١٠ يوم"), "{close:?}");
+}
+
 #[test]
 fn a_corrected_ocr_layer_takes_the_place_of_the_first_and_its_words_come_back() {
     let font = std::fs::read(format!(
@@ -584,4 +671,63 @@ fn a_corrected_ocr_layer_takes_the_place_of_the_first_and_its_words_come_back() 
     // A page with no layer has nothing to give back.
     let none = call_static("ocr.layer_words", "{}", vec![scan]).unwrap();
     assert_eq!(json(&none)["pages"], serde_json::json!([]));
+}
+
+/// A mark laid on a page and not yet in the file follows the page by these:
+/// by the page's number alone it stood on the next page once one before it was
+/// deleted, and Apply took the words of that one out instead.
+#[test]
+fn a_page_is_known_wherever_it_goes_and_its_corner_with_it() {
+    let places = |doc: &mut Document| -> Vec<(u64, f64, f64)> {
+        json(&doc.call("pages.places", "{}", vec![]).unwrap())["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let n = |k: &str| p[k].as_f64().unwrap();
+                (p["id"].as_u64().unwrap(), n("left"), n("top"))
+            })
+            .collect()
+    };
+    let mut doc = Document::open(corpus(THREE), None).unwrap();
+    let before = places(&mut doc);
+    assert_eq!(before.len(), 3);
+    assert!(before[0].0 != before[1].0 && before[1].0 != before[2].0);
+
+    doc.call("pages.delete", r#"{"pages":[0]}"#, vec![])
+        .unwrap();
+    assert_eq!(places(&mut doc), before[1..]);
+    // And in the file it makes, which the phone opens afresh.
+    assert_eq!(places(&mut reopen(&mut doc)), before[1..]);
+
+    doc.call("pages.insert_blank", r#"{"at":0,"like":0}"#, vec![])
+        .unwrap();
+    let with_blank = places(&mut reopen(&mut doc));
+    assert_eq!(with_blank[1..], before[1..]);
+    assert!(
+        before.iter().all(|p| p.0 != with_blank[0].0),
+        "a page of its own"
+    );
+
+    doc.call(
+        "pages.crop",
+        r#"{"pages":[1],"margins":{"top":30,"left":20}}"#,
+        vec![],
+    )
+    .unwrap();
+    let cropped = places(&mut reopen(&mut doc))[1];
+    assert_eq!(cropped.0, before[1].0);
+    assert!((cropped.1 - before[1].1 - 20.0).abs() < 0.01, "{cropped:?}");
+    assert!((before[1].2 - cropped.2 - 30.0).abs() < 0.01, "{cropped:?}");
+
+    // What is written whole with marks still waiting keeps the numbers too.
+    let bytes = doc.save().unwrap();
+    let whole = warraq_core::call_static(
+        "redact.scrub",
+        r#"{"remove":["metadata","links","bookmarks"]}"#,
+        vec![bytes],
+    )
+    .unwrap();
+    let mut whole = Document::open(whole.blobs[0].clone(), None).unwrap();
+    assert_eq!(places(&mut whole), places(&mut doc));
 }

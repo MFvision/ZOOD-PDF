@@ -73,6 +73,24 @@ describe('values kept on the device survive anything stored under their key', ()
     localStorage.setItem('warraq.preferences', '["ar"]');
     expect(readPreferences().lang).toBeUndefined();
   });
+
+  it('a change keeps what a newer version of the app stored there, and puts right only what is wrong', () => {
+    // After an update that was rolled back: a look and a choice this version does not know, beside its own.
+    localStorage.setItem('warraq.preferences', JSON.stringify({ lang: 'ar', theme: 'dark', look: 'a look of next year', rightPaneWidth: 5, density: 'compact', pinned: ['a.pdf'] }));
+    writePreferences({ lang: 'en' });
+    const kept = JSON.parse(localStorage.getItem('warraq.preferences')!) as Record<string, unknown>;
+    expect(kept).toEqual({ lang: 'en', theme: 'dark', density: 'compact', pinned: ['a.pdf'] });
+    expect(readPreferences()).toMatchObject({ lang: 'en', theme: 'dark' });
+    // Not everything, however large: a damaged entry is not carried for ever.
+    localStorage.setItem('warraq.preferences', JSON.stringify({ lang: 'ar', huge: 'x'.repeat(50_000), 'not a name': 1, ...Object.fromEntries(Array.from({ length: 80 }, (_unused, n) => [`extra${n}`, n])) }));
+    writePreferences({ theme: 'light' });
+    const after = JSON.parse(localStorage.getItem('warraq.preferences')!) as Record<string, unknown>;
+    expect(after.lang).toBe('ar');
+    expect(after.theme).toBe('light');
+    expect(after.huge).toBeUndefined();
+    expect(after['not a name']).toBeUndefined();
+    expect(Object.keys(after).filter((key) => key.startsWith('extra')).length).toBe(40);
+  });
 });
 
 describe('when the browser blocks site data', () => {

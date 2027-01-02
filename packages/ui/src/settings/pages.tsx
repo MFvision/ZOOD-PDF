@@ -1,3 +1,4 @@
+import { orReport } from '../core/failures';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlignLeft, Check, CircleHelp, Clock, Cloud, Languages, Lightbulb, ListChecks, Mail, RotateCcw, Sparkles, Star, Wrench, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -6,7 +7,6 @@ import { useConfirm } from '../components/ConfirmDialog';
 import { APP_ICON } from '../components/appIcon';
 import {
   configureRing,
-  forgetRecentPath,
   isTauriHost,
   openDefaultApps,
   pickFolder,
@@ -40,10 +40,10 @@ import type { MenuItemModel } from '../shell/menuModel';
 import { VoiceSettings } from '../speech/VoiceSettings';
 import { TabPlacePicture } from './TabPlacePicture';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
-import { BASE_LOOK_IDS, PREMIUM_LOOK_IDS } from '../state/preferences';
+import { BASE_LOOK_IDS, PREMIUM_LOOK_IDS, defaultLook } from '../state/preferences';
 import { PREMIUM_THEMES } from '../styles/premiumThemes';
 import type { ThemeMode, UiLook } from '../state/preferences';
-import { ACCENTS, HOME_SECTIONS, resetSettings, updateSettings, useSettings } from '../state/settings';
+import { ACCENTS, HOME_SECTIONS, OUTPUT_PATTERN_MAX, USER_NAME_MAX, resetSettings, updateSettings, useSettings } from '../state/settings';
 import type { Accent, AiPrompt, AppSettings, HomeSection } from '../state/settings';
 import { openTourAt } from '../tour/Tour';
 import { openSupportAt } from '../support/open';
@@ -130,9 +130,13 @@ export function GeneralPage() {
             void confirm.ask({ title: t('prefs.resetAll'), body: t('prefs.resetAllConfirm'), action: t('prefs.reset'), icon: RotateCcw }).then((yes) => {
               if (!yes) return;
               resetSettings();
+              // The appearance and the look are settings on these pages too (kept with the
+              // window's own state); the language stays, so the words do not change under the person.
+              dispatch({ type: 'SET_THEME', theme: 'system' });
+              dispatch({ type: 'SET_LOOK', look: defaultLook() });
               // The ring's own settings live with the desktop host; keeping the app ready
               // (and starting it at sign-in) stays as the person set it.
-              if (desktop) void resetRing().catch(() => undefined);
+              if (desktop) void orReport('settingKept', () => resetRing());
             });
           }}
         />
@@ -442,6 +446,8 @@ const SECTION_NAME: Record<HomeSection, TKey> = {
 export function HomePage() {
   const { t } = useI18n();
   const services = useServices();
+  const cloud = useCloud();
+  const confirm = useConfirm();
   const settings = useSettings();
   const [systemName, setSystemName] = useState('');
   useEffect(() => {
@@ -456,6 +462,7 @@ export function HomePage() {
   const sections = useMemo(() => settings.homeSections.filter((one) => one !== 'clouds'), [settings.homeSections]);
   return (
     <>
+      {confirm.dialog}
       <Group title={t('prefs.greeting')}>
         <Toggle label={t('prefs.greeting')} hint={t('prefs.greetingHint')} checked={settings.greeting} onChange={(greeting) => set({ greeting })} />
         <TextSetting
@@ -464,6 +471,7 @@ export function HomePage() {
           value={settings.userName}
           placeholder={systemName || t('prefs.userNamePlaceholder')}
           dir="auto"
+          maxLength={USER_NAME_MAX}
           onChange={(userName) => set({ userName })}
         />
       </Group>
@@ -511,8 +519,12 @@ export function HomePage() {
           hint={t('prefs.clearRecentHint')}
           action={t('prefs.clear')}
           onClick={() => {
-            services.clearRecent();
-            forgetRecentPath();
+            // Asked, as the other two that empty something: Ask ZOOD lights this button for "clear my recent files".
+            void confirm.ask({ title: t('prefs.clearRecent'), body: t('prefs.clearRecentHint'), action: t('prefs.clear') }).then((yes) => {
+              if (!yes) return;
+              services.clearRecent();
+              cloud.clearRecent();
+            });
           }}
         />
       </Group>
@@ -704,6 +716,12 @@ export function QuickPage() {
           <Toggle label={t('quick.settings.dropZone')} hint={t('quick.settings.dropZoneNote')} checked={ring.dropZone !== false} onChange={(on) => changeRing({ dropZone: on })} />
         </Group>
       )}
+      {/* Quick View is File Explorer's: a Mac has its own, built in. */}
+      {ring && menu && menu.kind === 'registry' && (
+        <Group title={t('peek.title')}>
+          <Toggle label={t('quick.settings.quickView')} hint={t('quick.settings.quickViewNote')} checked={ring.quickView !== false} onChange={(on) => changeRing({ quickView: on })} />
+        </Group>
+      )}
       {ring && ring.dropZone !== false && <DropPanelSettings />}
       {ring && <PutAwaySettings />}
       <Group title={t('prefs.resultsGroup')}>
@@ -736,6 +754,8 @@ export function QuickPage() {
           hint={t('prefs.outputPatternHint', { example: `${example}.pdf` })}
           value={settings.outputPattern}
           dir="ltr"
+          maxLength={OUTPUT_PATTERN_MAX}
+          accepts={(pattern) => pattern.includes('{name}')}
           onChange={(outputPattern) => set({ outputPattern })}
         />
       </Group>
@@ -829,13 +849,14 @@ export function AiPage() {
 export function HistoryPage() {
   const { t } = useI18n();
   const services = useServices();
+  const cloud = useCloud();
   const settings = useSettings();
   const [done, setDone] = useState(false);
   const confirm = useConfirm();
   const clearAll = async () => {
     if (!(await confirm.ask({ title: t('prefs.clearAll'), body: t('prefs.clearAllConfirm'), action: t('prefs.clearAll') }))) return;
     services.clearRecent();
-    forgetRecentPath();
+    cloud.clearRecent();
     await Promise.all([forgetAllChats(), clearVersions(), clearRecovery()]);
     setDone(true);
   };
@@ -974,12 +995,17 @@ export function ShortcutsPage() {
     }
     return out;
   }, [menus]);
+  // Against every command that has keys, in whichever menu. The app's own
+  // menu is not listed here, so its keys cannot be changed, but they are taken
+  // all the same: Settings' own keys could be given to another command, and
+  // then they ran that command and no longer opened Settings (the settings
+  // proof, 2026-12-21).
   const conflictOf = useCallback(
     (id: string) => (keys: string) => {
-      const other = items.find(({ item }) => item.id !== id && item.keys === keys);
-      return other ? other.item.label : null;
+      const other = menus.flatMap((menu) => menu.items).find((item) => item.id !== id && item.keys === keys);
+      return other ? other.label : null;
     },
-    [items],
+    [menus],
   );
   return (
     <>

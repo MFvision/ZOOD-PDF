@@ -1,3 +1,4 @@
+use crate::cache::Cache;
 use crate::color::{Color, ColorComponents, ColorSpace};
 use crate::context::{Context, InterpreterCache};
 use crate::device::Device;
@@ -47,25 +48,35 @@ impl TransferFunction {
     }
 }
 
-struct Repr<'a> {
+/// ZOOD: what a mask's dictionary says, wherever on the page it is used. A
+/// graphics state that names one is read once, and so is this.
+pub(crate) struct MaskSaid<'a> {
     obj_id: ObjectIdentifier,
     group: FormXObject<'a>,
     mask_type: MaskType,
+    transfer_function: Option<TransferFunction>,
+    background: Color,
+}
+
+struct Repr<'a> {
+    said: Rc<MaskSaid<'a>>,
     parent_resources: Resources<'a>,
     root_transform: Affine,
     bbox: kurbo::Rect,
     interpreter_cache: InterpreterCache<'a>,
-    transfer_function: Option<TransferFunction>,
     settings: InterpreterSettings,
-    background: Color,
     xref: &'a XRef,
     nesting_depth: u32,
 }
 
 impl Hash for Repr<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.obj_id.hash(state);
+        self.said.obj_id.hash(state);
         self.root_transform.cache_key().hash(state);
+        // ZOOD: one group can make two masks: by its alpha or its luminosity,
+        // and as it is or through a transfer function (Chrome inverts one).
+        (self.said.mask_type == MaskType::Alpha).hash(state);
+        self.said.transfer_function.is_some().hash(state);
     }
 }
 
@@ -75,13 +86,15 @@ pub struct SoftMask<'a>(Rc<Repr<'a>>);
 
 impl Debug for SoftMask<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "SoftMask({:?})", self.0.obj_id)
+        write!(f, "SoftMask({:?})", self.0.said.obj_id)
     }
 }
 
 impl PartialEq for SoftMask<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.0.obj_id == other.0.obj_id
+        self.0.said.obj_id == other.0.said.obj_id
+            && self.0.said.mask_type == other.0.said.mask_type
+            && self.0.said.transfer_function.is_some() == other.0.said.transfer_function.is_some()
     }
 }
 
@@ -93,21 +106,18 @@ impl CacheKey for SoftMask<'_> {
     }
 }
 
-impl<'a> SoftMask<'a> {
-    pub(crate) fn new(
-        dict: &Dict<'a>,
-        context: &Context<'a>,
-        parent_resources: Resources<'a>,
-    ) -> Option<Self> {
-        // TODO: With this setup, if there is a luminosity mask and alpha mask pointing to the
-        // same xobject, the ID will be the same.
+impl<'a> MaskSaid<'a> {
+    pub(crate) fn new(dict: &Dict<'a>, cache: &Cache) -> Option<Self> {
         let obj_id = dict.get_ref(G)?.into();
         let group_stream = dict.get::<Stream<'_>>(G)?;
         let group = FormXObject::new(&group_stream)?;
-        let cs = ColorSpace::new(
-            group.dict.get::<Dict<'_>>(GROUP)?.get::<Object<'_>>(CS)?,
-            &context.interpreter_cache.object_cache,
-        )?;
+        // ZOOD: `/CS` is optional, and only a luminosity mask's backdrop is
+        // written in it. Without it the whole mask was dropped.
+        let cs = group
+            .dict
+            .get::<Dict<'_>>(GROUP)
+            .and_then(|g| g.get::<Object<'_>>(CS))
+            .and_then(|o| ColorSpace::new(o, cache));
         let transfer_function = dict
             .get::<Object<'_>>(TR)
             .and_then(|o| Function::new(&o))
@@ -116,7 +126,8 @@ impl<'a> SoftMask<'a> {
             LUMINOSITY => {
                 let color = dict
                     .get::<ColorComponents>(BC)
-                    .map(|c| Color::new(cs, c, 1.0))
+                    .zip(cs)
+                    .map(|(c, cs)| Color::new(cs, c, 1.0))
                     .unwrap_or(Color::new(ColorSpace::device_gray(), smallvec![0.0], 1.0));
 
                 (MaskType::Luminosity, color)
@@ -128,22 +139,33 @@ impl<'a> SoftMask<'a> {
             ),
             _ => return None,
         };
-        let nesting_depth = context.nesting_depth() + 1;
 
-        Some(Self(Rc::new(Repr {
+        Some(Self {
             obj_id,
             group,
             mask_type,
-            root_transform: context.get().ctm,
             transfer_function,
+            background,
+        })
+    }
+}
+
+impl<'a> SoftMask<'a> {
+    pub(crate) fn new(
+        said: &Rc<MaskSaid<'a>>,
+        context: &Context<'a>,
+        parent_resources: Resources<'a>,
+    ) -> Self {
+        Self(Rc::new(Repr {
+            said: said.clone(),
+            root_transform: context.get().ctm,
             bbox: context.bbox(),
             interpreter_cache: context.interpreter_cache.clone(),
             settings: context.settings.clone(),
             xref: context.xref,
-            background,
             parent_resources,
-            nesting_depth,
-        })))
+            nesting_depth: context.nesting_depth() + 1,
+        }))
     }
 
     /// Interpret the contents of the mask into the given device.
@@ -158,28 +180,28 @@ impl<'a> SoftMask<'a> {
             state,
             self.0.nesting_depth,
         );
-        draw_form_xobject(&self.0.parent_resources, &self.0.group, &mut ctx, device);
+        draw_form_xobject(&self.0.parent_resources, &self.0.said.group, &mut ctx, device);
     }
 
     /// Return the object identifier of the mask.
     ///
     /// This can be used as a unique identifier for caching purposes.
     pub fn id(&self) -> ObjectIdentifier {
-        self.0.obj_id
+        self.0.said.obj_id
     }
 
     /// Return the underlying mask type.
     pub fn mask_type(&self) -> MaskType {
-        self.0.mask_type
+        self.0.said.mask_type
     }
 
     /// The background color against which the mask should be composited.
     pub fn background_color(&self) -> Color {
-        self.0.background.clone()
+        self.0.said.background.clone()
     }
 
     /// Return the transfer function that should be used for the mask.
     pub fn transfer_function(&self) -> Option<&TransferFunction> {
-        self.0.transfer_function.as_ref()
+        self.0.said.transfer_function.as_ref()
     }
 }

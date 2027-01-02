@@ -173,6 +173,12 @@ impl OutlineGlyph {
         self.font.glyph_advance_width(self.char_code)
     }
 
+    /// The `/BaseFont` of this glyph's font without a subset's tag, whatever
+    /// kind of font it is and whether or not its program is in the file.
+    pub fn postscript_name(&self) -> Option<&str> {
+        self.font.postscript_name()
+    }
+
     /// Get the cache key for this glyph's font.
     ///
     /// This identifies the font uniquely, even when `font_data()` returns `None`
@@ -215,6 +221,42 @@ impl<'a> Type3Glyph<'a> {
     /// Note: Type3 fonts can only provide Unicode via `ToUnicode` cmap.
     pub fn as_unicode(&self) -> Option<BfString> {
         self.font.char_code_to_unicode(self.char_code)
+    }
+
+    /// How far the pen moves past this glyph, in thousandths of the text's
+    /// size, as the font's `/Widths` and `/FontMatrix` have it. Nothing where
+    /// they give it no width.
+    pub fn advance_width(&self) -> Option<f32> {
+        let width = self.font.glyph_width(u8::try_from(self.char_code).ok()?);
+        Some(width.abs()).filter(|w| w.is_finite() && *w > 0.0)
+    }
+
+    /// What its font is called, without a subset's tag, where the file says.
+    pub fn postscript_name(&self) -> Option<&str> {
+        self.font.postscript_name()
+    }
+
+    /// The `/FontWeight` of its font, where the file says. The name of a
+    /// variable font is that of its regular weight in all of them.
+    pub fn font_weight(&self) -> Option<f32> {
+        self.font.weight()
+    }
+
+    /// The number and generation of the object its font is in: fonts of one
+    /// name, each of another weight, are told apart by it.
+    pub fn font_object(&self) -> Option<(u32, u16)> {
+        let id = self.font.object()?;
+        Some((id.obj_number.try_into().ok()?, id.gen_number.try_into().ok()?))
+    }
+
+    /// Which of its font's glyphs it is.
+    pub fn glyph_id(&self) -> GlyphId {
+        self.glyph_id
+    }
+
+    /// A key of its font, as `OutlineGlyph::font_cache_key` is.
+    pub fn font_cache_key(&self) -> u128 {
+        self.font.cache_key()
     }
 }
 

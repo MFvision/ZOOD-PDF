@@ -13,6 +13,8 @@ import type {
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { capability } from './embedControl';
 import type { PageBox } from './embedControl';
+import { inReadingOrder, MAX_ORDERED, originalSlices, pageRows, wordKey } from './readingOrder';
+import type { PageWords } from './readingOrder';
 
 /**
  * Search and copy in EmbedPDF's view, answered by Warraq's reader (ADR-0007).
@@ -31,6 +33,9 @@ import type { PageBox } from './embedControl';
  * - `getTextSlices`, which Copy reads: the glyphs PDFium selected are
  *   measured on the page, and Warraq's core reads the text inside them in
  *   logical order (`view.text`) — wherever the selection has Arabic script.
+ * - `getPageGeometry`, which the selection is made on: the pieces of a
+ *   right-to-left line are counted from the right, so a drag over Arabic
+ *   lines selects them as they are read (`readingOrder.ts`).
  *
  * Every plugin holds the one engine object the registry made, so the calls
  * are replaced on it; when Warraq has no reading of the file, or its core
@@ -46,6 +51,11 @@ interface TextEngine {
   ): PdfTask<SearchAllPagesResult, PdfPageSearchProgress>;
   getTextSlices(doc: PdfDocumentObject, slices: PageTextSlice[]): PdfTask<string[]>;
   getPageGeometry(doc: PdfDocumentObject, page: PdfPageObject): PdfTask<PdfPageGeometry>;
+}
+
+/** EmbedPDF's selection plugin, as far as the geometry it holds for each page. */
+interface SelectionGeometry {
+  forDocument(documentId: string): { getState(): { geometry?: Record<number, PdfPageGeometry | undefined> } };
 }
 
 /** What `view.search` and `view.text` need of the core: an open document. */
@@ -121,61 +131,38 @@ export function mergeResults(warraq: readonly SearchResult[], pdfium: readonly S
   return [...warraq, ...extra].sort((a, b) => a.pageIndex - b.pageIndex || top(a) - top(b));
 }
 
-/** A glyph of PDFium's geometry, with its character's index on the page. */
-interface Glyph {
-  index: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  space: boolean;
-}
-
 /**
  * The boxes of the selected characters `start..start+count` on a page, as
  * stretches of a line: selected glyphs next to each other on a line are one
  * box — so the spaces between selected words are inside it — and a glyph
  * that is not selected, between them, parts them. Points from the page's
  * top-left, as EmbedPDF measures them.
+ *
+ * A box is as tall as its line (`pageRows`), not as its own letters: in a
+ * file a browser printed a letter's box is tight around its ink, and can be
+ * only the mark under it. The last two characters of "الْمَكْتَبَةِ" had a
+ * box four points high below the line, where the core has no letter's
+ * middle, and a line copied whole came without them (2026-12-21).
  */
 export function selectedBoxes(geometry: PdfPageGeometry, start: number, count: number): PageBox[] {
   const end = start + count;
-  const glyphs: Glyph[] = [];
-  for (const run of geometry.runs) {
-    run.glyphs.forEach((glyph, offset) => {
-      // An empty glyph (flag 2) has no box at all.
-      if (glyph.flags === 2 || glyph.width <= 0 || glyph.height <= 0) return;
-      glyphs.push({ index: run.charStart + offset, x: glyph.x, y: glyph.y, width: glyph.width, height: glyph.height, space: glyph.flags === 1 });
-    });
-  }
-  // Lines: glyphs whose heights overlap by half the smaller one.
-  const lines: Glyph[][] = [];
-  const sameLine = (a: Glyph, b: Glyph) =>
-    Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > Math.min(a.height, b.height) / 2;
-  for (const glyph of [...glyphs].sort((a, b) => a.y + a.height / 2 - (b.y + b.height / 2))) {
-    const line = lines.find((candidate) => sameLine(candidate[0]!, glyph));
-    if (line) line.push(glyph);
-    else lines.push([glyph]);
-  }
   const boxes: PageBox[] = [];
-  for (const line of lines) {
+  for (const row of pageRows(geometry)) {
+    if (row.to < start || row.from >= end) continue;
     let open: PageBox | null = null;
-    for (const glyph of line.sort((a, b) => a.x - b.x)) {
-      const selected = glyph.index >= start && glyph.index < end;
+    for (const { at, glyph } of [...row.letters].sort((a, b) => a.glyph.x - b.glyph.x)) {
+      const selected = at >= start && at < end;
       if (!selected) {
         // A space between two selected words is theirs; anything else parts them.
-        if (!glyph.space) open = null;
+        if (glyph.flags !== 1) open = null;
         continue;
       }
       if (open) {
         const x1 = Math.max(open.x + open.width, glyph.x + glyph.width);
-        const y1 = Math.max(open.y + open.height, glyph.y + glyph.height);
         open.x = Math.min(open.x, glyph.x);
-        open.y = Math.min(open.y, glyph.y);
         open.width = x1 - open.x;
-        open.height = y1 - open.y;
       } else {
-        open = { x: glyph.x, y: glyph.y, width: glyph.width, height: glyph.height };
+        open = { x: glyph.x, y: row.top, width: glyph.width, height: row.bottom - row.top };
         boxes.push(open);
       }
     }
@@ -183,22 +170,208 @@ export function selectedBoxes(geometry: PdfPageGeometry, start: number, count: n
   return boxes;
 }
 
+/** More characters than a page holds: a slice from 0 of this many is the whole page, with no need to count. */
+export const TO_PAGE_END = 100_000;
+
+/** A box no page reaches the edge of: "all of the page" to `view.text`. */
+const EVERYWHERE: PageBox = { x: -1e6, y: -1e6, width: 2e6, height: 2e6 };
+
+/** Whether the selected characters `start..start+count` are every character of the page. */
+export function wholePage(geometry: PdfPageGeometry, start: number, count: number): boolean {
+  if (start > 0) return false;
+  let last = 0;
+  for (const run of geometry.runs) last = Math.max(last, run.charStart + run.glyphs.length);
+  return last > 0 && count >= last;
+}
+
 /** Arabic script: letters, presentation forms and all. */
 const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+/** A reading's characters without their order or their spaces. */
+const letters = (text: string) => [...text.replace(/\s+/g, '')].sort().join('');
 
 /**
  * Whether Warraq's reading of a selection replaces PDFium's: wherever it has
  * Arabic script — the text PDFium gets wrong — and Warraq read something.
  * Latin text PDFium reads as well, and it also has what Warraq's reader
  * leaves out (a page's running head), so there it stays PDFium's.
+ *
+ * And wherever the two read the same characters in another order: a number
+ * or a Latin word inside a right-to-left line has no Arabic letter in it,
+ * and PDFium hands it over as "-2026-0042INV" for "INV-2026-0042" (a word
+ * double-clicked in an Arabic invoice, 2026-12-21). The order is Warraq's.
+ *
+ * And where a letter is drawn a second time as its own shadow (`twice`):
+ * PDFium copies "AAnnnnuuaall" for a shadowed "Annual", Warraq has it once.
  */
-export function prefersWarraq(pdfium: string, warraq: string): boolean {
-  return warraq.trim().length > 0 && (ARABIC.test(warraq) || ARABIC.test(pdfium));
+export function prefersWarraq(pdfium: string, warraq: string, twice = false): boolean {
+  if (warraq.trim().length === 0) return false;
+  if (twice) return true;
+  if (ARABIC.test(warraq) || ARABIC.test(pdfium)) return true;
+  return warraq.trim() !== pdfium.trim() && letters(warraq) === letters(pdfium);
+}
+
+/** A line of Warraq's with fewer of its letters than this in PDFium's text of the selection was not selected. */
+const SELECTED_PART = 0.6;
+
+/**
+ * Warraq's reading of a selection with shadows in it, without the lines that
+ * were not selected. A far shadow makes the box of a title's line so tall
+ * that the line below it has its middle in the box too ("Annual report 2026"
+ * copied with the sentence under it, 2027-01-01). PDFium's text has the
+ * selected letters and no others, each as often as it is drawn.
+ */
+export function selectedLines(pdfium: string, warraq: string): string {
+  const left = new Map<string, number>();
+  for (const char of letters(pdfium.normalize('NFKC'))) left.set(char, (left.get(char) ?? 0) + 1);
+  const kept = warraq.split('\n').filter((line) => {
+    const own = letters(line.normalize('NFKC'));
+    const taken: string[] = [];
+    for (const char of own) {
+      const count = left.get(char) ?? 0;
+      if (count === 0) continue;
+      left.set(char, count - 1);
+      taken.push(char);
+    }
+    if (taken.length >= SELECTED_PART * [...own].length) return true;
+    for (const char of taken) left.set(char, (left.get(char) ?? 0) + 1);
+    return false;
+  });
+  return kept.length > 0 ? kept.join('\n') : warraq;
 }
 
 const pending = (task: { state: { stage: TaskStage } }) => task.state.stage === TaskStage.Pending;
 
 const failure = (error: unknown): PdfErrorReason => ({ code: PdfErrorCode.Unknown, message: String(error) });
+
+// The geometries handed out with a line counted in reading order, and where PDFium has each character.
+const ordered = new WeakMap<PdfPageGeometry, number[]>();
+/** PDFium's own calls of an engine whose calls are replaced here, whichever was replaced first. */
+const ownGeometry = new WeakMap<object, TextEngine['getPageGeometry']>();
+const ownSlices = new WeakMap<object, TextEngine['getTextSlices']>();
+/** Warraq's reading of the file an engine shows, while the view's search and copy are answered from it. */
+const readings = new WeakMap<object, Reading>();
+
+/** A page handed out in reading order with a space that is a guess on it: what `wordAt` needs of it, its words once the core has read them. */
+interface CountedPage {
+  page: number;
+  chars: string;
+  guessed: ReadonlySet<number>;
+  known: ReadonlySet<string> | null;
+  asked: Promise<void> | null;
+}
+const counted = new WeakMap<PdfPageGeometry, CountedPage>();
+/** More words than this on a page and the rest are not learnt: the page is a hostile one, not a page of text. */
+const MAX_PAGE_WORDS = 50_000;
+
+/**
+ * What `wordAt` needs to know of a page: null where no space on it is a
+ * guess, and until the core has read its words (`readPageWords`).
+ */
+export function pageWords(geometry: PdfPageGeometry): PageWords | null {
+  const page = counted.get(geometry);
+  return page?.known ? { chars: page.chars, guessed: page.guessed, known: page.known } : null;
+}
+
+/**
+ * Has Warraq's core read the words of a page that needs them, once; the
+ * promise is kept when they are known, or cannot be for now (no reading yet,
+ * a core that fails: the next call asks again).
+ */
+export function readPageWords(registry: PluginRegistry, geometry: PdfPageGeometry): Promise<void> {
+  const page = counted.get(geometry);
+  if (!page || page.known) return Promise.resolve();
+  if (page.asked) return page.asked;
+  const asked = (async () => {
+    try {
+      const reading = readings.get(registry.getEngine() as unknown as object);
+      const text = reading ? await reading() : null;
+      if (!text) return;
+      const { result } = await text.call<{ text: string }>('view.text', { page: page.page, boxes: [EVERYWHERE] });
+      const known = new Set<string>();
+      for (const word of result.text.split(/\s+/u)) {
+        if (known.size >= MAX_PAGE_WORDS) break;
+        const key = wordKey(word);
+        if (key) known.add(key);
+      }
+      page.known = known;
+    } catch {
+      // The words stay unknown: a double click takes EmbedPDF's own word.
+    }
+  })();
+  page.asked = asked;
+  void asked.then(() => {
+    if (page.asked === asked) page.asked = null;
+  });
+  return asked;
+}
+
+/**
+ * The geometry a slice's numbers count in: the one EmbedPDF's selection
+ * holds for the page, when it is one counted in reading order here.
+ */
+function held(registry: PluginRegistry, doc: PdfDocumentObject, pageIndex: number): { geometry: PdfPageGeometry; original: number[] } | null {
+  try {
+    const geometry = capability<SelectionGeometry>(registry, 'selection')?.forDocument(doc.id).getState().geometry?.[pageIndex];
+    const original = geometry ? ordered.get(geometry) : undefined;
+    return geometry && original ? { geometry, original } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Hands EmbedPDF each page's geometry with its right-to-left lines counted
+ * in reading order (`readingOrder.ts`), so a drag over Arabic selects what
+ * was dragged over. Installed as the viewer starts, before a page is
+ * measured: a page measured earlier would keep PDFium's count. Returns the
+ * undo.
+ */
+export function installReadingOrder(registry: PluginRegistry): () => void {
+  const engine = registry.getEngine() as unknown as TextEngine;
+  if (ownGeometry.has(engine)) return () => undefined;
+  const geometryOf = engine.getPageGeometry;
+  ownGeometry.set(engine, geometryOf);
+  const pdfiumText = (doc: PdfDocumentObject, slices: PageTextSlice[]) => (ownSlices.get(engine) ?? engine.getTextSlices).call(engine, doc, slices);
+  if (!ownSlices.has(engine)) ownSlices.set(engine, engine.getTextSlices);
+
+  const ours: TextEngine['getPageGeometry'] = (doc, page) => {
+    const task = PdfTaskHelper.create<PdfPageGeometry>();
+    geometryOf.call(engine, doc, page).wait(
+      (geometry) => {
+        const asItIs = () => {
+          if (pending(task)) task.resolve(geometry);
+        };
+        let total = 0;
+        for (const run of geometry.runs) total = Math.max(total, run.charStart + run.glyphs.length);
+        if (total === 0 || total > MAX_ORDERED) return asItIs();
+        // The page's characters as PDFium counts them say which lines are Arabic.
+        pdfiumText(doc, [{ pageIndex: page.index, charIndex: 0, charCount: total }]).wait((texts) => {
+          try {
+            const text = texts[0] ?? '';
+            const order = inReadingOrder(geometry, text);
+            if (!order) return asItIs();
+            ordered.set(order.geometry, order.original);
+            if (order.guessed.length > 0) {
+              const chars = order.original.map((at) => text[at] ?? ' ').join('');
+              counted.set(order.geometry, { page: page.index, chars, guessed: new Set(order.guessed), known: null, asked: null });
+            }
+            if (pending(task)) task.resolve(order.geometry);
+          } catch {
+            asItIs();
+          }
+        }, asItIs);
+      },
+      (error) => task.fail(error),
+    );
+    return task;
+  };
+  engine.getPageGeometry = ours;
+  return () => {
+    if (engine.getPageGeometry === ours) engine.getPageGeometry = geometryOf;
+    ownGeometry.delete(engine);
+  };
+}
 
 /**
  * Answers the view's search and copy with Warraq's reader. Returns the undo:
@@ -211,11 +384,14 @@ export function installWarraqText(registry: PluginRegistry, reading: Reading): (
     getTextSlices: engine.getTextSlices,
     getPageGeometry: engine.getPageGeometry,
   };
+  if (!ownSlices.has(engine)) ownSlices.set(engine, own.getTextSlices);
+  readings.set(engine, reading);
   const pdfium = {
     search: (doc: PdfDocumentObject, keyword: string, options?: { flags?: MatchFlag[] }) =>
       own.searchAllPages.call(engine, doc, keyword, options),
     slices: (doc: PdfDocumentObject, slices: PageTextSlice[]) => own.getTextSlices.call(engine, doc, slices),
-    geometry: (doc: PdfDocumentObject, page: PdfPageObject) => own.getPageGeometry.call(engine, doc, page),
+    // PDFium's own count of the page, not the one handed to the selection in reading order.
+    geometry: (doc: PdfDocumentObject, page: PdfPageObject) => (ownGeometry.get(engine) ?? own.getPageGeometry).call(engine, doc, page),
   };
 
   engine.searchAllPages = (doc, keyword, options) => {
@@ -265,8 +441,23 @@ export function installWarraqText(registry: PluginRegistry, reading: Reading): (
 
   engine.getTextSlices = (doc, slices) => {
     const task = PdfTaskHelper.create<string[]>();
-    pdfium.slices(doc, slices).wait(
-      (texts) => {
+    // On a page counted in reading order, PDFium is asked for the same characters by its own count.
+    const orders = slices.map((slice) => (slice.charIndex > 0 || slice.charCount < TO_PAGE_END ? held(registry, doc, slice.pageIndex) : null));
+    const asked: PageTextSlice[] = [];
+    const parts = slices.map((slice, i) => {
+      const order = orders[i];
+      const theirs = order ? originalSlices(order.original, slice.charIndex, slice.charCount).map((part) => ({ pageIndex: slice.pageIndex, ...part })) : [slice];
+      asked.push(...theirs);
+      return theirs.length;
+    });
+    pdfium.slices(doc, asked).wait(
+      (answered) => {
+        let at = 0;
+        const texts = parts.map((count) => {
+          const text = answered.slice(at, at + count).join('');
+          at += count;
+          return text;
+        });
         void (async () => {
           try {
             const text = await reading();
@@ -276,10 +467,17 @@ export function installWarraqText(registry: PluginRegistry, reading: Reading): (
                 const theirs = texts[i] ?? '';
                 const page = doc.pages.find((candidate) => candidate.index === slice.pageIndex);
                 if (!page) return theirs;
-                const geometry = await pdfium.geometry(doc, page).toPromise();
-                const boxes = selectedBoxes(geometry, slice.charIndex, slice.charCount);
-                const { result } = await text.call<{ text: string }>('view.text', { page: slice.pageIndex, boxes });
-                return prefersWarraq(theirs, result.text) ? result.text : theirs;
+                // A whole page is asked for as the page, not glyph by glyph:
+                // a letter at the end of a line whose box PDFium draws a
+                // little narrower than Warraq was left out of a select-all.
+                let boxes = [EVERYWHERE];
+                if (slice.charIndex > 0 || slice.charCount < TO_PAGE_END) {
+                  const geometry = orders[i]?.geometry ?? (await pdfium.geometry(doc, page).toPromise());
+                  if (!wholePage(geometry, slice.charIndex, slice.charCount)) boxes = selectedBoxes(geometry, slice.charIndex, slice.charCount);
+                }
+                const { result } = await text.call<{ text: string; twice?: boolean }>('view.text', { page: slice.pageIndex, boxes });
+                if (!prefersWarraq(theirs, result.text, result.twice)) return theirs;
+                return result.twice && boxes[0] !== EVERYWHERE ? selectedLines(theirs, result.text) : result.text;
               }),
             );
             if (pending(task)) task.resolve(read);
@@ -296,6 +494,8 @@ export function installWarraqText(registry: PluginRegistry, reading: Reading): (
   return () => {
     engine.searchAllPages = own.searchAllPages;
     engine.getTextSlices = own.getTextSlices;
+    ownSlices.delete(engine);
+    if (readings.get(engine) === reading) readings.delete(engine);
   };
 }
 

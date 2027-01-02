@@ -1,3 +1,5 @@
+import type { PagePlace } from '../embed/placeOnPage';
+
 /**
  * Document tabs: several PDFs open in one window, as a browser keeps pages.
  * One tab is live — its document is the one the views and tools work on —
@@ -16,9 +18,16 @@ export interface DocTab<Save = unknown> {
   size: number;
   /** The file as it was left; null for the live tab. */
   parked: File | null;
+  /**
+   * The file as it was opened or last saved, when `parked` is not that: what
+   * the next save keeps as the earlier version.
+   */
+  saved?: File;
   password?: string;
   /** 1-based. */
   page: number;
+  /** Where on that page the person was, when it is not its start. */
+  place?: PagePlace | null;
   /** Changed since it was opened or last saved. */
   edited: boolean;
   /** A drive's claim on Save, kept while the tab is parked. */
@@ -54,6 +63,22 @@ function samePath(a: string, b: string): boolean {
   // Windows paths ignore case; the others do not, but two files differing
   // only in case in one folder are rare enough to be taken as one.
   return a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+}
+
+/** The drive, network share or volume a path is on (`drives.rs` cuts it the same way). */
+export function driveOf(path: string): string {
+  const windows = /^(?:[\\/]{2}[^\\/]+[\\/]+[^\\/]+|[a-z]:)/i.exec(path);
+  return (windows ?? /^\/Volumes\/[^/]+/.exec(path))?.[0].toLowerCase() ?? '/';
+}
+
+/** The same file, byte for byte. */
+export function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
+  if (a === b) return true;
+  if (a.byteLength !== b.byteLength) return false;
+  const one = new Uint8Array(a);
+  const other = new Uint8Array(b);
+  for (let at = 0; at < one.length; at += 1) if (one[at] !== other[at]) return false;
+  return true;
 }
 
 /** The list with `tab` added just after the live one (at the end when none is). */

@@ -1,0 +1,105 @@
+0	line	rtl	050 555 0134
+0	line	rtl	055 512 3456
+0	line	rtl	011 465 7788
+0	line	rtl	+966 50 555 0134
+0	line	rtl	9200 12345
+0	line	rtl	0555 123 456
+0	line	rtl	800 244 0134
+0	line	rtl	00966 50 555 0134
+0	line	rtl	011 465 0555
+0	line	rtl	079 555 0134
+0	line	rtl	9200 01234
+0	line	rtl	(011) 465-0134
+0	line	rtl	920 012 345
+0	line	rtl	0100 555 0134
+0	line	rtl	020 7946 0134
+0	line	rtl	1234 5678 9012 3456
+0	line	rtl	2026 05 14
+0	line	rtl	10 20 30
+0	line	rtl	04 333 0909
+1	line	rtl	050 555 0134
+1	line	rtl	055 512 3456
+1	line	rtl	011 465 7788
+1	line	rtl	+966 50 555 0134
+1	line	rtl	9200 12345
+1	line	rtl	0555 123 456
+1	line	rtl	800 244 0134
+1	line	rtl	00966 50 555 0134
+1	line	rtl	011 465 0555
+1	line	rtl	079 555 0134
+1	line	rtl	9200 01234
+1	line	rtl	(011) 465-0134
+1	line	rtl	920 012 345
+1	line	rtl	0100 555 0134
+1	line	rtl	020 7946 0134
+1	line	rtl	1234 5678 9012 3456
+1	line	rtl	2026 05 14
+1	line	rtl	10 20 30
+1	line	rtl	04 333 0909
+2	line	rtl	تاريخ العقد 2027-01-01
+2	line	rtl	تاريخ العقد 2026-05-04
+2	line	rtl	تاريخ العقد 2026-12-01
+2	line	rtl	تاريخ العقد 2026-05-14
+3	line	rtl	البريد nora@example.sa والموقع www.example.sa
+3	line	rtl	البريد الإلكتروني info@example.sa الموقع www.example.sa
+3	line	rtl	هاتف 011-465-7788 فاكس 011-465-7799 الموقع www.example.sa
+3	line	rtl	للاستفسار info@example.sa أو support@example.sa
+3	line	rtl	شركة زود ZOOD والشريك شركة نجد NAJD
+3	line	rtl	من Ahmed Ali إلى Sara Saleh
+3	line	rtl	المورد Apple والموزع Jarir
+3	line	ltr	http://www.example.sa/wiki/ دليل الموظف الجديد
+3	line	ltr	https://example.sa/ar/الصفحة الرئيسية
+4	line	rtl	شركة زود العقارية
+4	line	rtl	بيانات المورد لعام 2026
+4	line	rtl	هاتف الشركة Tel 011-222-3344
+4	line	rtl	يرجى الاتصال على الرقم قبل الظهر.
+4	line	rtl	العميل: Ahmed Ali جوال 055-765-4321
+4	line	rtl	أمر الشراء PO 4500-012
+4	line	rtl	البريد nora@example.sa والموقع www.example.sa
+4	line	rtl	السعر 12,500 ريال من 5 أيام
+4	line	rtl	طابعة المكتب HP 1320
+4	line	rtl	العرض ساري حتى نهاية الشهر.
+4	line	rtl	وقّعه المدير في التاريخ أعلاه.
+5	line	ltr	ZOOD Real Estate Company
+5	line	ltr	Supplier details for the year 2026
+5	line	ltr	هاتف الشركة Tel 011-222-3344
+5	line	ltr	Please call the office before noon.
+5	line	ltr	Customer: محمد العتيبي, mobile 055-765-4321
+5	line	ltr	أمر الشراء PO 4500-012
+5	line	ltr	The office is open from 8-4 on weekdays.
+5	line	ltr	البريد nora@example.sa والموقع www.example.sa
+5	line	ltr	طابعة المكتب HP 1320-05
+5	line	ltr	This offer is valid until 31-12-2026.
+5	line	ltr	Signed by the manager on the date above.
+6	line	ltr	يعمل مع متصفح Chrome وبرنامج Reader جيداً.
+6	line	ltr	افتح الملف في Word ثم احفظه بصيغة PDF
+6	line	ltr	ملف PDF يفتح في كل متصفح.
+6	line	ltr	برنامج ZOOD PDF يدعم العربية
+6	line	ltr	اضغط زر Save لحفظ الملف
+6	line	ltr	يرجى مراجعة العقد قبل التوقيع.
+6	line	ltr	نسخة Windows 11 مدعومة بالكامل
+6	line	ltr	استخدم VPN داخل الشبكة فقط
+6	line	ltr	البريد info@example.sa للاستفسار
+6	line	ltr	العميل Ahmed Ali من الرياض
+6	line	ltr	info@example.sa للاستفسار والدعم
+6	line	ltr	Windows 11 مدعوم بالكامل
+6	line	ltr	طابعة المكتب HP 1320
+6	line	ltr	www.example.sa موقع الشركة
+7	line	ltr	المرجع: HR-2026-015
+7	line	ltr	التاريخ: 14/05/2026
+7	line	ltr	صفحة 3 من 12
+7	line	ltr	مدير الموارد البشرية
+7	line	ltr	نسخة إلى قسم IT
+7	line	ltr	البريد: hr@example.sa
+7	line	ltr	مدير تقنية المعلومات
+7	line	ltr	عرض خاص بموظفي شركة ZOOD
+7	line	ltr	إعداد: فريق ZOOD PDF
+7	line	ltr	Riyadh, 14 May 2026
+7	line	ltr	Contact: خالد الحربي
+7	line	ltr	Ref. 45/A
+7	line	ltr	الهاتف: 0114657788
+7	line	ltr	الفاكس: 0114657799
+7	line	ltr	إدارة HR
+7	line	ltr	الرقم الضريبي: 300012345600003
+7	line	ltr	رقم الطلب PO-2026-0457
+7	line	ltr	تحويلة 204

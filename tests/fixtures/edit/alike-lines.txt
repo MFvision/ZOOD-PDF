@@ -1,0 +1,19 @@
+lines	011 465 7788	012 555 0134	013 555 0199	055 512 3456	050 555 0134
+lines	Please call the branch before you visit it, and keep your contract number with you.	011 465 7788	012 555 0134	013 555 0199	055 512 3456	050 555 0134
+lines	011 465 7788	012 555 0134	013 555 0199	055 512 3456	050 555 0134
+lines	011 465 7788	012 555 0134	013 555 0199	055 512 3456	050 555 0134
+lines	011 465 7788	012 555 0134	013 555 0199	055 512 3456	050 555 0134
+lines	0555550134	0125550134	0135550199	0505550134
+lines	0555550134	0125550134	0135550199	0505550134
+lines	+966 50 555 0134	+966 55 512 3456	+966 11 465 7788
+lines	01/02/2026	15/03/2026	22/04/2026	30/05/2026
+lines	Room 101	Room 102	Room 103	Room 104	Room 105	Room 106	Room 107
+lines	غرفة 101	غرفة 102	غرفة 103	غرفة 104	غرفة 105	غرفة 106	غرفة 107
+lines	SA-10045	SA-10046	SA-20051	SA-20058	SA-30072	SA-30099
+lines	SA03 8000 0000 6080 1016 7519	SA44 2000 0001 2345 6789 1234	SA12 1000 0002 3456 7891 2345
+runs	Visitors leave their bags in the grey lockers beside the lift and take them along when they go. The guard keeps the key of each locker and writes down the name of who asked for it and the hour.
+runs	يترك الزوار حقائبهم في الخزائن الرمادية بجانب المصعد ويأخذونها عند الخروج حتى لو كانت الزيارة قصيرة جدا ويحتفظ الحارس بمفتاح كل خزانة ويكتب اسم من طلبه
+runs	Visitors leave their bags in the grey lockers beside the lift and take them along when they go. The guard keeps the key of each locker and writes down the name of who asked for it and the hour.
+lines	Tel: 011 465 7788	Fax: 011 465 7789	Mobile: 050 123 4567
+runs	This payment covers the following invoices: 10231, 10238, 10245, 10252, 10259, 10266, 10273, 10280, 10287, 10294, 10301, 10308, 10315, 10322, 10329, 10336, 10343, 10350, 10357, 10364, 10371, 10378, 10385, 10392 and no other.
+runs	تشمل هذه الدفعة الفواتير التالية: 10231، 10238، 10245، 10252، 10259، 10266، 10273، 10280، 10287، 10294، 10301، 10308، 10315، 10322، 10329، 10336، 10343، 10350، 10357، 10364، 10371، 10378، 10385، 10392 ولا تشمل غيرها.

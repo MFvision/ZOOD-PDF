@@ -1,0 +1,49 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R] /DA (/Helv 11 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R 7 0 R 8 0 R] >>
+endobj
+4 0 obj
+<< /Length 172 >>
+stream
+BT /F1 14 Tf 40 800 Td (Lists of Arabic options) Tj ET
+BT /F1 8 Tf 40 768 Td (branch_ar) Tj ET
+BT /F1 8 Tf 220 768 Td (langs_ar) Tj ET
+BT /F1 8 Tf 400 768 Td (level) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 0 /T (branch_ar) /Opt [[(R) <FEFF062706440631064A06270636>] [(J) <FEFF062C062F0629>] [(D) <FEFF06270644062F064506270645>] [(M) <FEFF06450643062900200627064406450643063106450629>]] /Rect [40 700 190 764] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 2097152 /T (langs_ar) /Opt [<FEFF06270644063906310628064A0629> <FEFF0627064406250646062C0644064A0632064A0629> <FEFF062706440641063106460633064A0629>] /Rect [220 700 370 764] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Ch /Ff 0 /T (level) /Opt [(Junior) (Middle) (Senior) (Lead)] /Rect [400 700 550 764] /DA (/Helv 11 Tf 0 g)  >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000164 00000 n 
+0000000221 00000 n 
+0000000375 00000 n 
+0000000598 00000 n 
+0000000695 00000 n 
+0000000998 00000 n 
+0000001272 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+1450
+%%EOF

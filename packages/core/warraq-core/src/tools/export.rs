@@ -23,7 +23,8 @@ use warraq_pdf::LinkTarget;
 use warraq_text::{Direction, TextLine};
 
 use super::{args, Reply};
-use crate::tables::{page_items, LineCell, PageItem};
+use crate::line_looks::{main_run, LineRun, PageLooks};
+use crate::tables::{cut_at_cells, LineCell, PageItem, TableCell};
 use crate::{CoreError, Document};
 
 #[derive(Deserialize)]
@@ -40,9 +41,18 @@ struct Lines {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Picture {
     page: usize,
     scale: f32,
+    /// Whether the lines under and through words stay in it: not for text
+    /// that is given its own.
+    #[serde(default = "yes")]
+    word_lines: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -110,6 +120,16 @@ fn dir(d: Direction) -> &'static str {
     }
 }
 
+/// The editor's lines, those that still run across a table's cells cut there
+/// too: the editor keeps every line of a page whole when one of them cannot be
+/// edited in parts, and cuts none at a narrow gap.
+fn cell_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, CoreError> {
+    let lines = doc.edit_view(page, crate::Reading::Page)?.lines;
+    let found = doc.page_tables(page)?;
+    let tables: Vec<_> = found.tables().map(|(table, _)| table).collect();
+    Ok(cut_at_cells(lines, &tables))
+}
+
 pub fn call(
     doc: &mut Document,
     name: &str,
@@ -119,34 +139,48 @@ pub fn call(
     match name {
         "tables" => {
             let a: Page = args(json)?;
-            let lines = doc.text_lines(a.page)?;
-            let rules = doc.drawing(a.page)?.rules;
             let cells = |cells: &[LineCell]| -> Vec<Value> {
                 cells
                     .iter()
                     .map(|c| json!({ "text": c.text, "x0": c.x0, "x1": c.x1, "direction": dir(c.direction) }))
                     .collect()
             };
-            let items: Vec<Value> = page_items(&lines, &rules)
+            let items: Vec<Value> = (doc.page_tables(a.page)?.items)
                 .iter()
                 .map(|item| match item {
-                    PageItem::Table(t) => json!({
-                        "kind": "table",
-                        "ruled": t.ruled,
-                        "direction": dir(t.direction),
-                        "left": t.left,
-                        "top": t.top,
-                        "widths": t.widths,
-                        "heights": t.heights,
-                        "rows": t.grid.iter().map(|row| row.iter().map(|cell| match cell {
-                            Some(c) => match c.bounds {
-                                Some([x0, y0, x1, y1]) => json!({ "text": c.text, "rows": c.rows, "columns": c.columns, "box": [x0, y0, x1 - x0, y1 - y0] }),
-                                None => json!({ "text": c.text, "rows": c.rows, "columns": c.columns }),
-                            },
-                            None => Value::Null,
-                        }).collect::<Vec<_>>()).collect::<Vec<_>>(),
-                    }),
-                    PageItem::Line { text, direction, cells: c, .. } => json!({
+                    PageItem::Table(t) => {
+                        // Read off a page set sideways, it has no place on the page as shown.
+                        let cell = |c: &TableCell| {
+                            let mut cell =
+                                json!({ "text": c.text, "rows": c.rows, "columns": c.columns });
+                            if let (Some([x0, y0, x1, y1]), true) = (c.bounds, t.placed) {
+                                cell["box"] = json!([x0, y0, x1 - x0, y1 - y0]);
+                            }
+                            cell
+                        };
+                        let mut table = json!({
+                            "kind": "table",
+                            "ruled": t.ruled,
+                            "direction": dir(t.direction),
+                            "widths": t.widths,
+                            "rows": t.grid.iter().map(|row| row.iter().map(|c| match c {
+                                Some(c) => cell(c),
+                                None => Value::Null,
+                            }).collect::<Vec<_>>()).collect::<Vec<_>>(),
+                        });
+                        if t.placed {
+                            table["left"] = json!(t.left);
+                            table["top"] = json!(t.top);
+                            table["heights"] = json!(t.heights);
+                        }
+                        table
+                    }
+                    PageItem::Line {
+                        text,
+                        direction,
+                        cells: c,
+                        ..
+                    } => json!({
                         "kind": "line",
                         "text": text,
                         "direction": dir(*direction),
@@ -161,14 +195,15 @@ pub fn call(
             let lines = if a.reading {
                 doc.text_lines(a.page)?
             } else {
-                doc.edit_view(a.page)?.0
+                cell_lines(doc, a.page)?
             };
             let links = web_links(doc, a.page);
             // What each line is set in, as the file names it: a paragraph of
             // the editor may hold a heading and the body under it, so the
             // face and the size are asked of the line's own runs.
-            let (_, page_height) = doc.page_size(a.page)?;
             let mut fonts = warraq_pdf::ownfont::PageFonts::read(&doc.pdf, a.page).ok();
+            // Where a word of it is set in something else.
+            let looks = PageLooks::new(doc.looks(a.page).unwrap_or_default(), fonts.as_ref());
             let lines: Vec<Value> = lines
                 .iter()
                 .map(|l| {
@@ -180,18 +215,33 @@ pub fn call(
                         // line above when rows are set tight, and a
                         // table's first row was then said to be in its
                         // header's bold.
-                        let rect = (
-                            l.x,
-                            page_height - (l.y + l.height),
-                            l.width,
-                            l.height * 0.5,
-                        );
+                        let rect = (l.x, l.y + l.height * 0.5, l.width, l.height * 0.5);
                         if let Some(face) = fonts.line_face_in(rect) {
                             line["font"] = json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
                         }
                         if let Some(size) = fonts.line_size_in(rect) {
                             line["size"] = json!(size);
                         }
+                    }
+                    let runs = looks.runs(l);
+                    // By its letters where they are known: the box of a line
+                    // with a raised 2 begins higher, and the 2 alone was
+                    // found in its lower half (a line of 12 said to be of 7).
+                    if let Some(main) = main_run(&l.text, &runs) {
+                        line["size"] = json!(main.size);
+                        if let Some(face) = &main.face {
+                            line["font"] = json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
+                        }
+                    }
+                    if !runs.is_empty() {
+                        if let Some(baseline) = looks.baseline(l) {
+                            line["baseline"] = json!(baseline);
+                        }
+                        line["runs"] = runs.iter().map(run_json).collect();
+                    }
+                    let numbers = from_the_left(l);
+                    if !numbers.is_empty() {
+                        line["numbers"] = json!(numbers);
                     }
                     let on = links_on(l, &links);
                     if !on.is_empty() {
@@ -207,7 +257,13 @@ pub fn call(
         }
         "picture" => {
             let a: Picture = args(json)?;
-            let (bitmap, hidden) = doc.render_without_text(a.page, a.scale)?;
+            let (mut bitmap, hidden) = doc.render_without_text(a.page, a.scale)?;
+            if !a.word_lines && !hidden {
+                let lines = cell_lines(doc, a.page)?;
+                let looks = PageLooks::new(doc.looks(a.page).unwrap_or_default(), None);
+                let (width, _) = doc.page_size(a.page)?;
+                looks.without_word_lines(&lines, &mut bitmap, width);
+            }
             Ok(Reply::of(&serde_json::json!({
                 "width": bitmap.width, "height": bitmap.height, "textHidden": hidden,
             }))?
@@ -269,10 +325,54 @@ mod image_tests {
     }
 }
 
+/// The line's numbers that stand from the left on the page and would be turned
+/// round after an Arabic word, `[from, to]` in UTF-16 units as runs are.
+fn from_the_left(line: &TextLine) -> Vec<[usize; 2]> {
+    let numbers = warraq_text::numbers_from_the_left(line);
+    if numbers.is_empty() {
+        return vec![];
+    }
+    let mut at = vec![0];
+    for c in line.text.chars() {
+        at.push(at[at.len() - 1] + c.len_utf16());
+    }
+    (numbers.iter())
+        .map(|number| [at[number.start], at[number.end]])
+        .collect()
+}
+
 /// The page's links to web and mail addresses: where they are, and where to.
 /// A file whose links cannot be read still exports, without them.
-fn web_links(doc: &mut Document, page: usize) -> Vec<([f32; 4], String)> {
-    doc.pdf_mut()
+fn run_json(run: &LineRun) -> Value {
+    let mut out = json!({ "from": run.from, "to": run.to, "size": run.size });
+    if let Some(face) = &run.face {
+        out["font"] =
+            json!({ "family": face.family, "weight": face.weight, "italic": face.italic });
+    }
+    if let Some([r, g, b]) = run.color {
+        out["color"] = json!(format!("{r:02X}{g:02X}{b:02X}"));
+    }
+    if let Some([r, g, b]) = run.outline {
+        out["outline"] = json!(format!("{r:02X}{g:02X}{b:02X}"));
+    }
+    if run.raised != 0 {
+        out["raised"] = json!(run.raised);
+    }
+    if run.under {
+        out["underline"] = json!(true);
+    }
+    if run.through {
+        out["strike"] = json!(true);
+    }
+    out
+}
+
+/// The page's links to web and mail addresses: where they are, and where to.
+///
+/// Read from `doc.pdf`, never through `pdf_mut`: that one is for changes, and
+/// forgets everything prepared for the whole file.
+fn web_links(doc: &Document, page: usize) -> Vec<([f32; 4], String)> {
+    doc.pdf
         .list_links(page)
         .unwrap_or_default()
         .into_iter()
@@ -407,5 +507,50 @@ mod tests {
         let l = line("nothing here", 0.0);
         let links = vec![([0.0, 130.0, 60.0, 14.0], "https://zood.sa".to_string())];
         assert!(links_on(&l, &links).is_empty());
+    }
+
+    /// PDF to Word asks these of every page in turn. Each of them only reads,
+    /// so what was prepared for the whole file has to outlive it: the links
+    /// were once read through `pdf_mut`, which threw the copy of the file
+    /// without its text away, and a page of a 2,000-page file took twice as
+    /// long as a page of a short one (row J28).
+    #[test]
+    fn reading_a_page_keeps_what_was_prepared_for_the_whole_file() {
+        let pdf = std::fs::read(format!(
+            "{}/../../../tests/corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let mut doc = Document::open(pdf, None).unwrap();
+        let ask = |doc: &mut Document, op: &str, args: Value| {
+            crate::tools::call(doc, op, &args.to_string(), vec![])
+                .unwrap_or_else(|e| panic!("{op}: {e}"));
+        };
+        ask(&mut doc, "export.picture", json!({"page": 0, "scale": 0.1}));
+        ask(&mut doc, "export.lines", json!({"page": 0}));
+        let mut lost = Vec::new();
+        for op in [
+            "export.lines",
+            "export.tables",
+            "export.picture",
+            "links.list",
+            "images.list",
+        ] {
+            doc.render_without_text(0, 0.1).unwrap();
+            doc.text_lines(0).unwrap();
+            ask(&mut doc, op, json!({"page": 1, "scale": 0.1}));
+            if doc.textless.borrow().is_none() {
+                lost.push(format!("{op}: the file without its text"));
+            }
+            if !doc.lines_cache.borrow().keys().any(|(page, _)| *page == 0) {
+                lost.push(format!("{op}: the lines of a page already read"));
+            }
+        }
+        assert!(lost.is_empty(), "thrown away by reading: {lost:#?}");
+
+        // A change still clears both, or a picture would show the old page.
+        let add = json!({"page": 1, "rect": [10, 10, 50, 20], "to": {"uri": "https://zood.sa"}});
+        ask(&mut doc, "links.add", add);
+        assert!(doc.textless.borrow().is_none());
     }
 }

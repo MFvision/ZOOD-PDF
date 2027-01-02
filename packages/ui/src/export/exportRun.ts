@@ -12,7 +12,8 @@ import { useSyncExternalStore } from 'react';
  */
 
 export type ExportOutcome =
-  { kind: 'done'; name: string; reduced: boolean } | { kind: 'noText' } | { kind: 'stopped' };
+  /** `open`: made from a file that asks for a password, and opens without one. */
+  { kind: 'done'; name: string; reduced: boolean; open?: true } | { kind: 'noText' } | { kind: 'stopped' };
 
 export interface ExportRunState {
   /** The document it is for (`state.document.id`). */

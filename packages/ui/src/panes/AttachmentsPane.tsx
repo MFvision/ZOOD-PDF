@@ -111,8 +111,9 @@ export function AttachmentsPane() {
       if (!same) throw new Error('E_EDIT: the attachment is gone');
       const { blobs } = await client.callStatic('attachments.remove', { password, key: same.key }, [bytes.slice(0)]);
       if (!blobs[0]) throw new Error('E_EDIT: nothing written');
-      // The pages' text is as it was: Edit text's undo history stays.
-      await services.replaceFile(blobs[0], { textUnchanged: true });
+      // The pages' text is as it was: Edit text's undo history stays, with
+      // this as its last step.
+      await services.replaceFile(blobs[0], bytes);
       return 'attachments.removed';
     });
 
@@ -130,10 +131,14 @@ export function AttachmentsPane() {
       const { blobs } = await client.callStatic(
         'attachments.add',
         { password, name: file.name, description: description.trim() || null },
-        [bytes, content],
+        // A copy of the file: the core takes its buffers over, and the file
+        // as it was is what Undo puts back (`replaceFile`).
+        [bytes.slice(0), content],
       );
       if (!blobs[0]) throw new Error('E_EDIT: nothing written');
-      await services.replaceFile(blobs[0], { textUnchanged: true });
+      // The pages' text is as it was: Edit text's undo history stays, with
+      // this as its last step.
+      await services.replaceFile(blobs[0], bytes);
       setDescription('');
       return 'attachments.added';
     });

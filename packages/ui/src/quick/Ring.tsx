@@ -19,7 +19,7 @@ import { defaultLook, readPreferences } from '../state/preferences';
 import { applyAppearance } from '../settings/SettingsEffects';
 import { ALL_TOOLS_ICON, findQuickTool, ringToolsFor, startingOptions } from './plan';
 import type { RingItem } from './plan';
-import { runQuick, wantsPassword } from './runQuick';
+import { cutShort, runQuick, takenAgain, wantsPassword } from './runQuick';
 import { RING_INNER, RING_OUTER, RING_SIZE, hitRing, outward, ringSegments, subSegments, toRing } from './ringGeometry';
 import type { RingHit } from './ringGeometry';
 
@@ -202,9 +202,9 @@ function RingWindow() {
       const all = [...states.values()];
       const locked = files.filter((_, key) => wantsPassword(states.get(key)));
       // Protected files: their tool's window, to ask for the password.
-      if (locked.length > 0) return void ringPick(tool.id, locked.map((file) => file.path));
-      const failed = all.filter((state) => state.state === 'failed').length;
-      const done = all.filter((state) => state.state === 'done').length;
+      if (locked.length > 0) return void ringPick(tool.id, takenAgain(tool, locked, files).map((file) => file.path));
+      const failed = all.filter((state) => state.state === 'failed' || cutShort(state)).length;
+      const done = all.filter((state) => state.state === 'done' && !cutShort(state)).length;
       setWork({ tool: id, progress: 1, end: failed > 0 || done === 0 ? 'failed' : 'done' });
       window.setTimeout(() => {
         setWork(null);

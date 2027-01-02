@@ -7,6 +7,8 @@
 //! addresses are written: a link is a click away from running whatever it
 //! names, and a PDF is hostile input. Rectangles are given and returned as
 //! the page is shown — points from its top-left corner, y down.
+use std::collections::HashMap;
+
 use lopdf::{dictionary, Dictionary, Object, ObjectId, StringFormat};
 
 use crate::text_walk::Matrix;
@@ -17,6 +19,11 @@ const MAX_TREE_DEPTH: usize = 32;
 const MAX_TREE_NODES: usize = 10_000;
 /// An address longer than this is refused.
 const MAX_URI: usize = 4096;
+/// Lines one link runs over at most that are looked at, by the corners it
+/// gives for each.
+const MAX_QUADS: usize = 256;
+/// A link put nearer than this to where it was is where it was, in points.
+const SAME_PLACE: f32 = 0.1;
 
 /// Where a link goes.
 #[derive(Debug, Clone, PartialEq)]
@@ -165,6 +172,14 @@ enum Held {
     Direct(usize),
 }
 
+/// What a link is called by: its object, or its place among the page's.
+fn link_id(k: usize, entry: &Object) -> String {
+    match entry {
+        Object::Reference(r) => format!("{}.{}", r.0, r.1),
+        _ => format!("#{k}"),
+    }
+}
+
 impl PdfDocument {
     fn resolved<'a>(&'a self, o: &'a Object) -> &'a Object {
         match o {
@@ -174,7 +189,7 @@ impl PdfDocument {
     }
 
     /// The page's `/Annots` entries, as they are written.
-    fn annots(&self, page_id: ObjectId) -> Vec<Object> {
+    pub(crate) fn annots(&self, page_id: ObjectId) -> Vec<Object> {
         let Ok(page) = self.doc.get_dictionary(page_id) else {
             return vec![];
         };
@@ -184,7 +199,7 @@ impl PdfDocument {
         }
     }
 
-    fn set_annots(&mut self, page_id: ObjectId, annots: Vec<Object>) -> Result<()> {
+    pub(crate) fn set_annots(&mut self, page_id: ObjectId, annots: Vec<Object>) -> Result<()> {
         // An indirect array is changed where it is; a direct one in the page.
         let held = self
             .doc
@@ -363,17 +378,166 @@ impl PdfDocument {
                 continue;
             };
             let [x0, y0, x1, y1] = Self::map_rect(to_display, rect);
-            let id = match entry {
-                Object::Reference(r) => format!("{}.{}", r.0, r.1),
-                _ => format!("#{k}"),
-            };
             out.push(LinkInfo {
-                id,
+                id: link_id(k, entry),
                 rect: [x0, y0, x1 - x0, y1 - y0],
                 target: self.link_target(annot),
             });
         }
         Ok(out)
+    }
+
+    /// Where one presses each link of a page, as it is shown (`[x, y, width,
+    /// height]`): in the corners it gives for each of its lines, if it does,
+    /// or in its one place.
+    pub fn link_places(&self, index: usize) -> Result<Vec<(String, Vec<[f32; 4]>)>> {
+        let links = self.list_links(index)?;
+        if links.is_empty() {
+            return Ok(vec![]);
+        }
+        let page_id = self.page_id(index)?;
+        let to_display = self
+            .display_frame(index)?
+            .display_to_user()
+            .invert()
+            .unwrap_or(Matrix::IDENTITY);
+        let annots = self.annots(page_id);
+        let named: HashMap<String, &Object> = (annots.iter().enumerate())
+            .map(|(k, entry)| (link_id(k, entry), entry))
+            .collect();
+        let of = |id: &str| {
+            let annot = self.resolved(named.get(id)?).as_dict().ok()?;
+            let corners = self.resolved(annot.get(b"QuadPoints").ok()?);
+            let corners: Option<Vec<f32>> = (corners.as_array().ok()?.iter())
+                .take(8 * MAX_QUADS + 1)
+                .map(|v| self.resolved(v).as_float().ok().filter(|v| v.is_finite()))
+                .collect();
+            let corners = corners.filter(|c| !c.is_empty() && c.len() <= 8 * MAX_QUADS)?;
+            let places = corners.chunks(8).map(|quad| {
+                let (xs, ys) = (quad.iter().step_by(2), quad.iter().skip(1).step_by(2));
+                let least = |v: f32, w: &f32| v.min(*w);
+                let most = |v: f32, w: &f32| v.max(*w);
+                let [x0, y0, x1, y1] = Self::map_rect(
+                    to_display,
+                    [
+                        xs.clone().fold(f32::INFINITY, least),
+                        ys.clone().fold(f32::INFINITY, least),
+                        xs.fold(f32::NEG_INFINITY, most),
+                        ys.fold(f32::NEG_INFINITY, most),
+                    ],
+                );
+                [x0, y0, x1 - x0, y1 - y0]
+            });
+            (corners.len() % 8 == 0).then(|| places.collect())
+        };
+        Ok(links
+            .into_iter()
+            .map(|link| {
+                let places = of(&link.id).unwrap_or_else(|| vec![link.rect]);
+                (link.id, places)
+            })
+            .collect())
+    }
+
+    /// For each of these links of a page a number for what it does when it is
+    /// pressed: those of one number do the same.
+    pub fn link_acts(&self, index: usize, ids: &[&str]) -> Result<HashMap<String, usize>> {
+        let annots = self.annots(self.page_id(index)?);
+        let mut acts: Vec<&Object> = vec![];
+        let mut out = HashMap::new();
+        for (k, entry) in annots.iter().enumerate() {
+            let id = link_id(k, entry);
+            if !ids.contains(&id.as_str()) {
+                continue;
+            }
+            let annot = self.resolved(entry).as_dict().ok();
+            let act = annot.and_then(|annot| annot.get(b"A").or_else(|_| annot.get(b"Dest")).ok());
+            let Some(act) = act.map(|act| self.resolved(act)) else {
+                continue;
+            };
+            let known = acts.iter().position(|known| *known == act);
+            out.insert(id, known.unwrap_or(acts.len()));
+            if known.is_none() {
+                acts.push(act);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Puts links of a page elsewhere on it, each in as many places as its
+    /// words take: one has a single place to press in most programs, so each
+    /// further one is a link of its own beside it. A link with no place is
+    /// taken off. Says whether any of them is seen: it has a picture of its
+    /// own.
+    pub fn place_links(
+        &mut self,
+        index: usize,
+        places: Vec<(String, Vec<[f32; 4]>)>,
+    ) -> Result<bool> {
+        let were: HashMap<String, Vec<[f32; 4]>> = self.link_places(index)?.into_iter().collect();
+        let as_they_were = |id: &String, now: &Vec<[f32; 4]>| {
+            let near = |(a, b): (&[f32; 4], &[f32; 4])| {
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() < SAME_PLACE)
+            };
+            (were.get(id))
+                .is_some_and(|were| were.len() == now.len() && were.iter().zip(now).all(near))
+        };
+        let mut moved: HashMap<String, Vec<Vec<Object>>> = HashMap::new();
+        for (id, now) in places.iter().filter(|(id, now)| !as_they_were(id, now)) {
+            let places: Result<Vec<_>> = now.iter().map(|r| self.user_rect(index, *r)).collect();
+            moved.insert(id.clone(), places?);
+        }
+        if moved.is_empty() {
+            return Ok(false);
+        }
+        let page_id = self.page_id(index)?;
+        let (mut out, mut listed, mut seen) = (vec![], false, false);
+        for (k, entry) in self.annots(page_id).into_iter().enumerate() {
+            let Some(places) = moved.remove(&link_id(k, &entry)) else {
+                out.push(entry);
+                continue;
+            };
+            let Ok(annot) = self.resolved(&entry).as_dict().cloned() else {
+                out.push(entry);
+                continue;
+            };
+            seen |= annot.has(b"AP");
+            let mut places = places.into_iter();
+            let Some(first) = places.next() else {
+                listed = true;
+                continue;
+            };
+            let at = |place: Vec<Object>| {
+                let mut annot = annot.clone();
+                annot.remove(b"QuadPoints");
+                annot.set("Rect", place);
+                annot
+            };
+            match entry {
+                Object::Reference(id) => {
+                    *self.doc.get_object_mut(id).map_err(parse_err)? = at(first).into();
+                    self.mark_touched(id);
+                    out.push(entry);
+                }
+                _ => {
+                    listed = true;
+                    out.push(at(first).into());
+                }
+            }
+            for place in places {
+                listed = true;
+                let mut more = at(place);
+                // What only one of them can be.
+                for key in [&b"NM"[..], b"StructParent"] {
+                    more.remove(key);
+                }
+                out.push(self.doc.add_object(more).into());
+            }
+        }
+        if listed {
+            self.set_annots(page_id, out)?;
+        }
+        Ok(seen)
     }
 
     fn link_action(&self, target: &LinkTarget) -> Result<(&'static str, Object)> {
@@ -622,6 +786,79 @@ mod tests {
         assert!((links[0].rect[0] - 10.0).abs() < 0.01);
         doc.remove_link(0, &page).unwrap();
         assert_eq!(doc.list_links(0).unwrap().len(), 1);
+    }
+
+    /// A page of two links: one of two lines that gives the corners of each,
+    /// and one written into the page itself.
+    fn two_links() -> PdfDocument {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Annots [4 0 R \
+             << /Type /Annot /Subtype /Link /Rect [300 100 360 112] /A << /S /URI /URI (https://b.example) >> >>] >>",
+            "<< /Type /Annot /Subtype /Link /NM (one) /Rect [100 680 400 712] \
+             /QuadPoints [300 712 400 712 300 700 400 700 100 692 200 692 100 680 200 680] \
+             /A << /S /URI /URI (https://a.example) >> >>",
+        ];
+        let mut out = String::from("%PDF-1.7\n");
+        let mut offsets = vec![];
+        for (k, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.push_str(&format!("{} 0 obj\n{body}\nendobj\n", k + 1));
+        }
+        let xref = out.len();
+        out.push_str("xref\n0 5\n0000000000 65535 f \n");
+        for offset in offsets {
+            out.push_str(&format!("{offset:010} 00000 n \n"));
+        }
+        out.push_str(&format!(
+            "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+        ));
+        PdfDocument::open(out.into_bytes(), None).unwrap()
+    }
+
+    #[test]
+    fn a_link_is_put_in_as_many_places_as_its_words_take() {
+        let (first, second) = ([300.0, 88.0, 100.0, 12.0], [100.0, 108.0, 100.0, 12.0]);
+        let direct = [300.0, 688.0, 60.0, 12.0];
+        let mut doc = two_links();
+        let places = doc.link_places(0).unwrap();
+        assert_eq!(
+            places,
+            [
+                ("4.0".to_string(), vec![first, second]),
+                ("#1".to_string(), vec![direct])
+            ]
+        );
+        // Where they were: nothing is written.
+        let before = doc.save_incremental().unwrap();
+        assert!(!doc.place_links(0, places).unwrap());
+        assert_eq!(doc.save_incremental().unwrap(), before);
+
+        let (third, moved) = ([100.0, 128.0, 50.0, 12.0], [320.0, 688.0, 60.0, 12.0]);
+        doc.place_links(
+            0,
+            vec![
+                ("4.0".into(), vec![first, second, third]),
+                ("#1".into(), vec![moved]),
+            ],
+        )
+        .unwrap();
+        let doc = PdfDocument::open(doc.save_incremental().unwrap(), None).unwrap();
+        let links = doc.list_links(0).unwrap();
+        let is: Vec<[f32; 4]> = links.iter().map(|l| l.rect).collect();
+        assert_eq!(is, [first, second, third, moved]);
+        let to = |uri: &str| LinkTarget::Uri(uri.into());
+        assert!(links[..3]
+            .iter()
+            .all(|l| l.target == to("https://a.example")));
+        assert_eq!(links[3].target, to("https://b.example"));
+
+        // One that has no words left is no more.
+        let mut doc = two_links();
+        doc.place_links(0, vec![("#1".into(), vec![]), ("4.0".into(), vec![])])
+            .unwrap();
+        assert!(doc.list_links(0).unwrap().is_empty());
     }
 
     #[test]

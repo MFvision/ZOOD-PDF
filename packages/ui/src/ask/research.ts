@@ -37,17 +37,27 @@ const PRICE =
 // Something that changes by the day: the forecast, the news, today's price.
 const LIVE =
   /\b(?:weather|forecast|news|exchange rate|stock|score|flights?)\b.*\b(?:today|now|tomorrow|this week|latest|current|right now)\b|\b(?:today'?s|latest|current)\b.*\b(?:weather|forecast|news|prices?|rate)\b|(?:الطقس|الجو|الاخبار|اخبار|سعر|اسعار|الرحلات).*(?:اليوم|الحين|الان|حاليا|بكره|هالاسبوع)/;
+// How the weather is, said in passing: "the weather is lovely today", «الجو حر اليوم». Nobody asked for it to be looked up.
+const REMARKED =
+  /^(?:(?:wow|oh|well|man) )?(?:the |this |it s )?(?:weather|news|score|flights?) (?:is|s|was|are|were|has been|looks?|feels?|got)\b(?!.*[?؟])|^(?:والله )?(?:الجو|الطقس) (?!في |ب(?!ارد)|ال|اليوم|الحين|الان|حاليا|بكره|هالاسبوع|كيف|وش|ايش|شلون|كم|هل)\S+(?: \S+)? (?:اليوم|الحين|الان|حاليا|هالاسبوع)$|^(?:والله )?(?:الجو|الطقس) (?:اليوم|الحين|الان) (?!في |ب(?!ارد)|ال|كيف|وش|ايش|شلون|كم|هل)\S+(?: \S+)?$|^(?:طقس|جو) (?!ال|اليوم|الحين|بكره)\S+ اليوم$|\b(?:what|how) do you (?:think|feel|make)\b.*\b(?:weather|news)\b|^(?:وش|ايش|شو|ما) رايك? (?:في|ب)(?: ?ال)?(?:جو|طقس|اخبار)/;
 // The person's own files are searched in the Library, never on the web.
 const LOCAL =
   /\b(?:my (?:files|documents|computer|pdfs?|library|desktop|downloads)|library|this (?:pdf|file|document|page)|the (?:pdf|file|document)|on (?:my|this) computer)\b|(?:ملفاتي|المكتبه|هذا الملف|هالملف|جهازي|مستنداتي)/;
 
+/** "Turn off the web search", «طف البحث في النت»: the search itself, on or off. It was searched for on the web (the third judge, 2027-01-01). */
+const SWITCHED =
+  /^(?!.*\b(?:and|then|about|for(?! (?:the assistant|ask zood|me|now)\b)) )(?:(?:please|zood|hey|can you|could you|i want to|i want you to) )*(?:(?:turn|switch) (?:on|off|the|your|web|internet)|disable|enable|deactivate|activate|stop|pause|no more|(?:let|allow) (?:the assistant|ask zood|zood|it|yourself))\b.*\b(?:search(?:es|ing)?|web|internet|online)\b(?! (?:for|about)\b)|^(?:(?:لو سمحت|يا زود|زود|ممكن|ابيك|ابغاك) )*(?:ت?طفي?|اطفي|اطف|وقف|اوقف|توقف|اقفل|قفل|سكر|عطل|الغ|الغي|شغل|شغلي|فعل|شيل|ما ابي|ما ابغي|ما ابغى|لا ت?(?:بحث|دور|ستخدم))(?: |$)(?!.* عن ).*(?:بحث|انترنت|(?:^| )(?:ال)?(?:نت|ويب))/;
+
+/** «ابي الملف أقل من ٥ ميجا» is a file's size and no price: it was searched for on the web (2027-01-01). "16 GB under 4000" keeps its price. */
+const FILE_SIZE = /(?:\b(?:under|below|less than|max(?:imum)?) |(?:^| )(?:اقل من|تحت|بحدود) )?[\d٠-٩]+(?:[.٫][\d٠-٩]+)? ?(?:(?:[kmg]b|megs?|(?:mega|kilo|giga)(?:bytes?)?)\b|(?:(?:ميجا|ميقا|ميغا|جيجا|قيقا|غيغا)(?:بايت)?|كيلو ?بايت)(?= |$))/g;
+
 /** Whether `words` ask for something to be looked up on the web. */
 export function researchAsked(words: string): boolean {
   const said = normalize(words);
-  if (!said || LOCAL.test(said)) return false;
+  if (!said || LOCAL.test(said) || SWITCHED.test(said)) return false;
   if (WEB.test(said)) return true;
-  if (LIVE.test(said)) return true;
-  return SHOP.test(said) && PRICE.test(said);
+  if (LIVE.test(said) && !(REMARKED.test(said) && !/[?؟]/.test(words))) return true;
+  return SHOP.test(said) && PRICE.test(said.replace(FILE_SIZE, ' '));
 }
 
 // What is said around the search itself: "please search the web for", "and put them in a sheet".

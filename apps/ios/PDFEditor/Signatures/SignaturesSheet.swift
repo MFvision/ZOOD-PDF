@@ -292,7 +292,7 @@ private struct SignatureCard: View {
                 LabeledContent("Reason", value: reason)
             }
             if let location = signature.location, !location.isEmpty {
-                LabeledContent("Place", value: location)
+                LabeledContent("Location", value: location)
             }
 
             if !signature.changes.isEmpty {

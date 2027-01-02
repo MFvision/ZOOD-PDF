@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { strFromU8, unzipSync, unzlibSync } from 'fflate';
@@ -137,14 +138,16 @@ test.describe('Export saves the document in other formats, Arabic in reading ord
     const docx = await exportAs(page, 'Word (.docx), text only');
     expect(docx.name).toBe(`${WORD_NAME}.docx`);
     const parts = unzipSync(docx.bytes);
-    expect(Object.keys(parts).sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/styles.xml']);
+    expect(Object.keys(parts).sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/fontTable.xml', 'word/styles.xml']);
     for (const [name, data] of Object.entries(parts)) expect(await wellFormed(page, strFromU8(data)), name).toBe(true);
     const xml = strFromU8(parts['word/document.xml']!);
-    expect(xml).toMatch(/<w:p><w:pPr><w:bidi\/><\/w:pPr><w:r><w:rPr>(<w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/>)?<w:rtl\/><\/w:rPr><w:t xml:space="preserve">صباح الخير\./);
+    // Its dark grey is the PDF's own (0.2 of white); it came out black before.
+    expect(xml).toMatch(/<w:p><w:pPr><w:bidi\/><\/w:pPr><w:r><w:rPr><w:color w:val="333333"\/>(<w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/>)?<w:rtl\/><\/w:rPr><w:t xml:space="preserve">صباح الخير\./);
     expect(xml.match(/<w:pageBreakBefore\/>/g)).toHaveLength(1);
     expect(xml).not.toContain(GREETING_VISUAL);
-    // The date reads left to right: no w:bidi and no w:rtl on it; it is set in italic, as in the PDF.
-    expect(xml).toContain('<w:p><w:r><w:rPr><w:i/><w:iCs/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr><w:t xml:space="preserve">06/13/2021</w:t></w:r></w:p>');
+    // The date stands at the right edge of the page, as the Arabic lines round it do: its paragraph runs from there too
+    // (until L78 Word set it at the left edge). It is in italic, as in the PDF.
+    expect(xml).toContain('<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:rPr><w:i/><w:iCs/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/></w:rPr><w:t xml:space="preserve">06/13/2021</w:t></w:r></w:p>');
 
     // Page images: one PNG per page in one zip, drawn at the chosen resolution.
     const zip = await exportAs(page, 'Page images (.png)', '72 dpi');
@@ -165,13 +168,64 @@ test.describe('Export saves the document in other formats, Arabic in reading ord
     const html = strFromU8((await exportAs(page, 'Web page (.html)')).bytes);
     expect(html).toContain('<meta charset="utf-8">');
     expect(html).toContain(`<p dir="rtl">${GREETING}.`);
-    expect(html).toContain('<p dir="auto">06/13/2021</p>');
+    expect(html).toContain('<p dir="rtl">06/13/2021</p>');
     expect(html).not.toMatch(/<script|<link|<img|\bsrc=|\bhref=|url\(|@import/i);
     // Opened in the browser, it reads right to left and loads nothing (the fixture fails on any request).
     await page.setContent(html);
     const greeting = page.locator('p', { hasText: GREETING });
     await expect(greeting).toBeVisible();
     expect(await greeting.evaluate((node) => getComputedStyle(node).direction)).toBe('rtl');
+  });
+
+  test('a date set from the left on an Arabic page is seen so in Word and in a web page', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/mixed-lines/set-from-the-left.pdf', import.meta.url)));
+    await chooseTool(page, 'Export');
+    // After an Arabic word its parts would follow one another from the right: "14-05-2026". In Word it is a run of its
+    // own from the left, with the sign that says so before it; the digits stay as people see and search them.
+    for (const format of ['Word (.docx)', 'Word (.docx), text only']) {
+      const xml = strFromU8(unzipSync((await exportAs(page, format)).bytes)['word/document.xml']!);
+      const run = (xml.match(/<w:r>.*?<\/w:r>/gs) ?? []).find((r) => r.includes('\u200E2026-05-14'));
+      expect(run, format).toBeDefined();
+      expect(run, format).not.toContain('<w:rtl/>');
+    }
+    // A browser shows the web page's number as the page has it: each digit right of the one before it.
+    const html = strFromU8((await exportAs(page, 'Web page (.html)')).bytes);
+    const places = await page.evaluate((source) => {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;inset:0;width:900px;height:900px;background:white';
+      document.body.append(frame);
+      const inside = frame.contentDocument!;
+      inside.body.append(...new DOMParser().parseFromString(source, 'text/html').body.childNodes);
+      inside.documentElement.dir = 'rtl';
+      const walk = inside.createTreeWalker(inside.body, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const at = node.textContent!.indexOf('\u200E2026-05-14');
+        if (at < 0) continue;
+        return [...'2026-05-14'].map((_digit, k) => {
+          const range = inside.createRange();
+          range.setStart(node, at + 1 + k);
+          range.setEnd(node, at + 2 + k);
+          return range.getBoundingClientRect().left;
+        });
+      }
+      return [];
+    }, html);
+    expect(places).toHaveLength(10);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
+
+  test('the lines of an address stay lines in Word, text only, and a sentence in a narrow column stays one', async ({ page, stayLocal: _ }) => {
+    const paragraphs = async (name: string) => {
+      await page.goto('/');
+      await openPdf(page, fileURLToPath(new URL(`../../../tests/fixtures/edit/${name}.pdf`, import.meta.url)));
+      await chooseTool(page, 'Export');
+      const xml = strFromU8(unzipSync((await exportAs(page, 'Word (.docx), text only')).bytes)['word/document.xml']!);
+      return (xml.match(/<w:p>.*?<\/w:p>/gs) ?? []).map((p) => [...p.matchAll(/<w:t[^>]*>([^<]*)/g)].map((t) => t[1]).join(''));
+    };
+    const letter = await paragraphs('line-ends');
+    for (const line of ['Olive Yard Supplies', '12 Long Market Road', 'Gate 4', 'Omar Saleh', 'مؤسسة ساحة الزيتون', 'بوابة 4']) expect(letter).toContain(line);
+    expect(await paragraphs('web-page')).toContain('Everyone who wants to come along writes to the front desk of the main hall before the end of the week.');
   });
 
   test('Word keeping the layout: the page picture behind text boxes in their own face, size and colour', async ({ page, stayLocal: _ }) => {
